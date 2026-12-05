@@ -113,7 +113,7 @@ Each colour means one thing everywhere in the pane, on light and dark themes ali
 | Outlined pale grey | to come | upcoming steps |
 | See-through grey `#88878010` | a block | behind frames and module cards, on the desktop |
 
-The logo tells the same story: a step done in grey, one the AI took in terracotta, the one waiting on you in blue, then *spec* in the spec's green.
+The logo tells the same story: a step done in grey, one the AI took in terracotta, the one waiting on you in blue, then *spec* in the spec's green. On the desktop it also plays whose move the changes shown wait on: a white dot runs the thread to the terracotta step, which bumps, when the AI has a move; to the blue one when you have; to one then the other when both do (the overview counts every module's changes). It stays still when nothing waits, and under reduced motion.
 
 Only the current step is coloured, and a slow light band sweeps across it (off when the system asks for reduced motion).
 

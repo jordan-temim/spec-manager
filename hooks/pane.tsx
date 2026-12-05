@@ -97,11 +97,12 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   // A terminal row is far taller than a pixel: there the frames and cards drop the
   // blank rows that only give the desktop some air
   const air = (rows: number) => (Svg ? rows : rows - 1)
-  // On the terminal, which has no SVG, the wordmark is text: the three steps, then the words
-  const logo = (
+  // On the terminal, which has no SVG, the wordmark is text: the three steps, then the words.
+  // On the desktop it plays whose move the changes shown wait on: the AI's, yours, or both
+  const logo = (yours: number, ais: number) => (
     <Box flexDirection="row" justifyContent="flex-end" flexGrow={1}>
       {Svg ? (
-        <Svg source={brandSvg()} alt="Spec Manager" width={BRAND_W} height={BRAND_H} />
+        <Svg source={brandSvg(yours > 0 && ais > 0 ? 'both' : yours > 0 ? 'you' : ais > 0 ? 'ai' : undefined)} alt="Spec Manager" width={BRAND_W} height={BRAND_H} />
       ) : (
         <Text>
           <Text color={MUTED}>●</Text>
@@ -115,11 +116,12 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       )}
     </Box>
   )
-  // The way to the help page on the left, the logo on the right
-  const brand = (
+  // The way to the help page on the left, the logo on the right, played for the changes
+  // shown: how many wait on you, how many on the AI
+  const brand = (yours = 0, ais = 0) => (
     <Box marginBottom={1} flexDirection="row" alignItems="center">
       <Button key="help:open" label="? Help" variant="secondary" onPress={() => update($, help, () => 'cycle')} />
-      {logo}
+      {logo(yours, ais)}
     </Box>
   )
   // What the two tags mean: the kind of the next step, not who is acting right now
@@ -226,7 +228,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
           <Button key="help:back" label="← Back" variant="secondary" onPress={() => update($, help, () => '')} />
           {/* In plain text: terracotta is the AI's, blue yours */}
           <Text bold>How spec manager works</Text>
-          {logo}
+          {logo(0, 0)}
         </Box>
         {/* The tabs: the one open at full strength, the others dimmed */}
         <Box flexDirection="row" columnGap={2} flexWrap="wrap">
@@ -710,7 +712,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
     )
     return (
       <Box flexDirection="column">
-        {brand}
+        {brand(yours, ais)}
         {frame(
           <Box flexDirection="column">
             {heading('MODULES', modules.length, (yours > 0 || ais > 0) && turnCounts(yours, ais))}
@@ -749,7 +751,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   if (roots.length === 0) {
     return (
       <Box flexDirection="column">
-        {brand}
+        {brand()}
         {nav}
         <Text dimColor>Loading {current?.name ?? 'module'}…</Text>
       </Box>
@@ -758,7 +760,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
 
   return (
     <Box flexDirection="column">
-      {brand}
+      {brand(changes.filter(c => c.turn === 'you').length, changes.filter(c => c.turn === 'ai').length)}
       {nav}
       {frame(
         <Box flexDirection="column">

@@ -38,19 +38,50 @@ export const dotsSvg = (current: number, total: number, currentFill: string) =>
     })
     .join('') +
   `</svg>`
+export const BRAND_W = 176
+export const BRAND_H = 28
+export const BRAND_SANS = "system-ui,-apple-system,'Segoe UI','Inter','Noto Sans','DejaVu Sans',sans-serif"
+// Whose move the changes shown wait on, played on the logo: a white dot runs the thread
+// from the first step to the AI's terracotta, to your blue, or to one then the other, and
+// the step it reaches bumps. Off under reduced motion
+export type BrandMotion = 'ai' | 'you' | 'both'
+export const BRAND_S = 4.5
+const STEP_X = [5, 21, 37] as const
+// Keyframes, in % of the loop: where the dot stands, and when each step bumps (start, top, end)
+const BRAND_PLAY: Record<BrandMotion, { dot: [number, number][]; fade: number; ai?: [number, number, number]; you?: [number, number, number] }> = {
+  ai: { dot: [[0, 0], [22, 16]], fade: 34, ai: [22, 28, 36] },
+  you: { dot: [[0, 0], [30, 32]], fade: 42, you: [30, 36, 44] },
+  both: { dot: [[0, 0], [18, 16], [32, 16], [48, 32]], fade: 58, ai: [18, 24, 32], you: [48, 54, 62] },
+}
+const bump = (name: string, [from, top, to]: [number, number, number]) =>
+  `@keyframes ${name}{0%,${from}%{transform:scale(1)}${top}%{transform:scale(1.5)}${to}%,100%{transform:scale(1)}}` +
+  `.${name}{transform-box:fill-box;transform-origin:center;animation:${name} ${BRAND_S}s ease-in-out infinite}`
+const brandStyle = (motion: BrandMotion) => {
+  const play = BRAND_PLAY[motion]
+  const last = play.dot[play.dot.length - 1]![1]
+  const moves = play.dot.map(([at, x]) => `${at}%{transform:translateX(${x}px);opacity:1}`).join('')
+  return (
+    `<style>@keyframes smrun{${moves}${play.fade}%,100%{transform:translateX(${last}px);opacity:0}}` +
+    `.smrun{animation:smrun ${BRAND_S}s ease-in-out infinite}` +
+    (play.ai ? bump('smai', play.ai) : '') +
+    (play.you ? bump('smyou', play.you) : '') +
+    `@media (prefers-reduced-motion: reduce){.smrun{display:none}.smai,.smyou{animation:none}}</style>`
+  )
+}
 // The wordmark: a fixed SVG, larger and heavier than text can be (an image cannot follow
 // the theme, so its colours read on both). A change's life told in the pane's colours:
 // a step done in grey, one the AI took in terracotta, the open one waiting on you in
 // blue; then "spec" in the spec's green and "manager" in the neutral grey
-export const BRAND_W = 176
-export const BRAND_H = 28
-export const BRAND_SANS = "system-ui,-apple-system,'Segoe UI','Inter','Noto Sans','DejaVu Sans',sans-serif"
-export const brandSvg = () =>
+export const brandSvg = (motion?: BrandMotion) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${BRAND_W}" height="${BRAND_H}" viewBox="0 0 ${BRAND_W} ${BRAND_H}">` +
+  (motion ? brandStyle(motion) : '') +
   // The thread stops at the open step's edge; the words in one text, spaced by the font
   `<line x1="5" y1="14" x2="31" y2="14" stroke="${THREAD}" stroke-width="2"/>` +
-  `<circle cx="5" cy="14" r="4" fill="${MUTED}"/><circle cx="21" cy="14" r="4" fill="${CLAY}"/>` +
-  `<circle cx="37" cy="14" r="5" fill="none" stroke="${BLUE}" stroke-width="2.4"/>` +
+  `<circle cx="${STEP_X[0]}" cy="14" r="4" fill="${MUTED}"/>` +
+  `<circle${motion && motion !== 'you' ? ' class="smai"' : ''} cx="${STEP_X[1]}" cy="14" r="4" fill="${CLAY}"/>` +
+  `<circle${motion && motion !== 'ai' ? ' class="smyou"' : ''} cx="${STEP_X[2]}" cy="14" r="5" fill="none" stroke="${BLUE}" stroke-width="2.4"/>` +
+  // The dot, white with a grey rim so it reads on a white pane too
+  (motion ? `<circle class="smrun" cx="${STEP_X[0]}" cy="14" r="2.2" fill="#ffffff" stroke="${MUTED}" stroke-width="0.6"/>` : '') +
   `<text x="50" y="20" font-family="${BRAND_SANS}" font-size="18" letter-spacing="-0.3">` +
   `<tspan font-weight="800" fill="${GREEN}">spec</tspan><tspan dx="5" font-weight="500" fill="${MUTED}">manager</tspan></text></svg>`
 // A step's number on the help page, white in a round of the colour of who takes it

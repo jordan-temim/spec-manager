@@ -97,6 +97,11 @@ test("the reader's plan to review waits on the reader, with what to type", async
   await withPane($, async ui => {
     expect(await ui.find({ type: 'Text', text: /Waiting on you/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /\/opsx:apply/ })).toBeDefined()
+    // The logo, the pane's first picture, plays it: the dot runs to the blue alone
+    const logo = ((await ui.find({ type: 'Svg' })) as any)?.props?.source as string
+    expect(logo).toContain('>spec</tspan>')
+    expect(logo).toContain('class="smyou"')
+    expect(logo).not.toContain('class="smai"')
   })
 })
 

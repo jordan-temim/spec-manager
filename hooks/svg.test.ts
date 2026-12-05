@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAR_H, BAR_W, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, barSvg, dotsSvg, dotsWidth, stepperSvg } from './svg'
+import { BAR_H, BAR_W, BLUE, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, barSvg, brandSvg, dotsSvg, dotsWidth, stepperSvg } from './svg'
 
 describe('card dots', () => {
   const dots = (svg: string) => (svg.match(/<rect /g) ?? []).length
@@ -87,5 +87,36 @@ describe('stepper', () => {
     const svg = stepperSvg([{ name: 'a<b & c', state: 'current' }, { name: 'archive', state: 'todo' }], CLAY)
     expect(svg).toContain('a&lt;b &amp; c')
     expect(svg).not.toContain('a<b')
+  })
+})
+
+describe('logo', () => {
+  // The circle a class marks: the step that bumps
+  const bumped = (svg: string, name: string) => new RegExp(`<circle class="${name}"[^>]*(fill|stroke)="([^"]+)"`).exec(svg)?.[2]
+  test('at rest, nothing waiting: no dot, no bump, nothing that moves', () => {
+    const svg = brandSvg()
+    expect(svg).not.toContain('<style>')
+    expect(svg).not.toContain('class=')
+  })
+  test("the AI's move: the dot runs to the terracotta, which bumps; the blue stays still", () => {
+    const svg = brandSvg('ai')
+    expect(bumped(svg, 'smai')).toBe(CLAY)
+    expect(svg).not.toContain('class="smyou"')
+    expect(svg).toContain('<circle class="smrun" cx="5"')
+  })
+  test('your move: the dot runs to the blue, which bumps; the terracotta stays still', () => {
+    const svg = brandSvg('you')
+    expect(bumped(svg, 'smyou')).toBe(BLUE)
+    expect(svg).not.toContain('class="smai"')
+  })
+  test('both: the terracotta bumps first, then the blue', () => {
+    const svg = brandSvg('both')
+    const start = (name: string) => Number(new RegExp(`@keyframes ${name}\\{0%,(\\d+)%`).exec(svg)?.[1])
+    expect(bumped(svg, 'smai')).toBe(CLAY)
+    expect(bumped(svg, 'smyou')).toBe(BLUE)
+    expect(start('smai')).toBeLessThan(start('smyou'))
+  })
+  test('under reduced motion the dot is hidden and no step bumps', () => {
+    expect(brandSvg('both')).toContain('@media (prefers-reduced-motion: reduce){.smrun{display:none}.smai,.smyou{animation:none}}')
   })
 })
