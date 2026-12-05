@@ -102,7 +102,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   const logo = (yours: number, ais: number) => (
     <Box flexDirection="row" justifyContent="flex-end" flexGrow={1}>
       {Svg ? (
-        <Svg source={brandSvg(yours > 0 && ais > 0 ? 'both' : yours > 0 ? 'you' : ais > 0 ? 'ai' : undefined)} alt="Spec Manager" width={BRAND_W} height={BRAND_H} />
+        <Svg source={brandSvg(yours > 0 && ais > 0 ? 'both' : yours > 0 ? 'you' : ais > 0 ? 'ai' : undefined, now)} alt="Spec Manager" width={BRAND_W} height={BRAND_H} />
       ) : (
         <Text>
           <Text color={MUTED}>●</Text>

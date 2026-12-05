@@ -53,28 +53,35 @@ const BRAND_PLAY: Record<BrandMotion, { dot: [number, number][]; fade: number; a
   you: { dot: [[0, 0], [30, 32]], fade: 42, you: [30, 36, 44] },
   both: { dot: [[0, 0], [18, 16], [32, 16], [48, 32]], fade: 58, ai: [18, 24, 32], you: [48, 54, 62] },
 }
-const bump = (name: string, [from, top, to]: [number, number, number]) =>
+// The desktop draws the logo as an image, made anew each time the pane is drawn, once a
+// second for its clock: each new image would play the loop from its start. Started that
+// far back into the loop, it goes on where the last one was, read off the clock
+export const brandPhase = (now: number) => ((now / 1000) % BRAND_S + BRAND_S) % BRAND_S
+const loop = (name: string, now: number | undefined) =>
+  `animation:${name} ${BRAND_S}s ease-in-out infinite` + (now === undefined ? '' : `;animation-delay:-${brandPhase(now).toFixed(2)}s`)
+const bump = (name: string, [from, top, to]: [number, number, number], now: number | undefined) =>
   `@keyframes ${name}{0%,${from}%{transform:scale(1)}${top}%{transform:scale(1.5)}${to}%,100%{transform:scale(1)}}` +
-  `.${name}{transform-box:fill-box;transform-origin:center;animation:${name} ${BRAND_S}s ease-in-out infinite}`
-const brandStyle = (motion: BrandMotion) => {
+  `.${name}{transform-box:fill-box;transform-origin:center;${loop(name, now)}}`
+const brandStyle = (motion: BrandMotion, now: number | undefined) => {
   const play = BRAND_PLAY[motion]
   const last = play.dot[play.dot.length - 1]![1]
   const moves = play.dot.map(([at, x]) => `${at}%{transform:translateX(${x}px);opacity:1}`).join('')
   return (
     `<style>@keyframes smrun{${moves}${play.fade}%,100%{transform:translateX(${last}px);opacity:0}}` +
-    `.smrun{animation:smrun ${BRAND_S}s ease-in-out infinite}` +
-    (play.ai ? bump('smai', play.ai) : '') +
-    (play.you ? bump('smyou', play.you) : '') +
+    `.smrun{${loop('smrun', now)}}` +
+    (play.ai ? bump('smai', play.ai, now) : '') +
+    (play.you ? bump('smyou', play.you, now) : '') +
     `@media (prefers-reduced-motion: reduce){.smrun{display:none}.smai,.smyou{animation:none}}</style>`
   )
 }
 // The wordmark: a fixed SVG, larger and heavier than text can be (an image cannot follow
 // the theme, so its colours read on both). A change's life told in the pane's colours:
 // a step done in grey, one the AI took in terracotta, the open one waiting on you in
-// blue; then "spec" in the spec's green and "manager" in the neutral grey
-export const brandSvg = (motion?: BrandMotion) =>
+// blue; then "spec" in the spec's green and "manager" in the neutral grey. `now`, the
+// clock the pane is drawn at, keeps the loop going from one drawing to the next
+export const brandSvg = (motion?: BrandMotion, now?: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${BRAND_W}" height="${BRAND_H}" viewBox="0 0 ${BRAND_W} ${BRAND_H}">` +
-  (motion ? brandStyle(motion) : '') +
+  (motion ? brandStyle(motion, now) : '') +
   // The thread stops at the open step's edge; the words in one text, spaced by the font
   `<line x1="5" y1="14" x2="31" y2="14" stroke="${THREAD}" stroke-width="2"/>` +
   `<circle cx="${STEP_X[0]}" cy="14" r="4" fill="${MUTED}"/>` +
