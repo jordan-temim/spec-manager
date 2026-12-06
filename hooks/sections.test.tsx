@@ -119,10 +119,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const bordered = nodes(await ui.find({ type: 'Box' })).filter(n => n.type === 'Box' && n.props?.borderStyle && words(n).includes('add-refunds'))
     expect(bordered.length).toBe(1)
     expect(words(bordered[0])).toBe(words(card))
-    // No separator anywhere in the card: no picture of one on the desktop, no Text that is
-    // a line of ─ alone on the terminal (the card's own border is a prop, not its words)
-    const ruled = (card: any) => nodes(card).some(n => (n.type === 'Svg' && n.props?.alt === 'separator') || (n.type === 'Text' && /^─+$/.test(words(n))))
-    expect(ruled({ type: 'Box', children: [{ type: 'Text', children: ['─'.repeat(50)] }] })).toBe(true)
+    // No separator anywhere in the card: no picture of one on the desktop, no run of ─ in
+    // any Text on the terminal, alone, indented or beside other words (the card's own
+    // border is a prop, not its words)
+    const ruled = (card: any) => nodes(card).some(n => (n.type === 'Svg' && n.props?.alt === 'separator') || (n.type === 'Text' && /─{3,}/.test(words(n))))
+    const text = (...children: string[]) => ({ type: 'Box', children: [{ type: 'Text', children }] })
+    for (const line of ['─'.repeat(50), `  ${'─'.repeat(46)}`, `${'─'.repeat(46)}  `, `1 Data ${'─'.repeat(10)}`]) expect(ruled(text(line))).toBe(true)
+    expect(ruled(text('2', '/', '3'))).toBe(false)
     expect(ruled(card)).toBe(false)
     await ui.press({ key: sectionKey(3) })
     expect(ruled(await change())).toBe(false)
