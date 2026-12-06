@@ -787,8 +787,10 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
           {heading('CHANGES', changes.length, changes.length > 0 && turnSummary(changes))}
           {moduleError && <Text color="error">openspec: {moduleError}</Text>}
           {changes.length === 0 && !moduleError && none}
+          {/* Keyed by module and change: a change archived or moved between two looks
+              takes nothing of another's place */}
           {changes.map((change, i) => (
-            <Box flexDirection="column">
+            <Box key={`change:${selected}:${change.name}`} flexDirection="column">
               {i > 0 && rule}
               {changeBlock(change)}
             </Box>

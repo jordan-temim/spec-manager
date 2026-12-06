@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { POLL_MS } from './load'
+
 // One module, one change half-way through: section 1 done, 2 under way, 3 not started
 const MODULE = '/repo/packages/paiement'
 const CHANGE = `${MODULE}/openspec/changes/add-refunds`
@@ -119,6 +121,74 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await shown(/◦ 2\.1/)).toBe(true)
     expect(await shown(/Retry on timeout/)).toBe(true)
     expect(await shown(/Refunds table/)).toBe(false)
+    await ui.unmount()
+  })
+}
+
+// Two changes, add-refunds above add-payouts; `listed` the ones openspec lists, which a
+// test may shorten between two looks. The changes/ folder lists them too: what it holds is
+// the fingerprint that has the next look run openspec again
+const fakeTwo = (on: any, listed: string[]) => {
+  const tasksOf = (name: string) => (name === 'add-payouts' ? TASKS.replace(/Refund/g, 'Payout') : TASKS)
+  const dir = (name: string) => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })
+  const clock = mock.clock(on)
+  mock.store(on)
+  on('session.cwd', () => ({ value: '/repo' }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: ['/repo/.git', `${MODULE}/openspec`].includes(e.path) }))
+  on('fs.list', (_: unknown, e: { path: string }) => {
+    const changes = `${MODULE}/openspec/changes`
+    const names =
+      e.path === '/repo' ? ['.git', 'packages'] : e.path === '/repo/packages' ? ['paiement'] : e.path === MODULE ? ['openspec'] : e.path === `${MODULE}/openspec` ? ['changes'] : e.path === changes ? listed : []
+    const files = listed.some(name => e.path === `${changes}/${name}`) ? [{ name: 'tasks.md', kind: 'file', size: 0, mtimeMs: 0, isLink: false }] : []
+    return { value: [...names.map(dir), ...files] }
+  })
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    const name = listed.find(n => e.path === `${MODULE}/openspec/changes/${n}/tasks.md`)
+    return name ? { value: tasksOf(name) } : { deny: 'ENOENT' }
+  })
+  on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
+    const [, verb, flag] = e.argv
+    const out = (body: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(body), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    const paths = Object.fromEntries(['proposal', 'specs', 'design', 'tasks'].map(n => [n, { existingOutputPaths: [`${n}.md`] }]))
+    if (verb === 'status') return out({ changes: listed.map(changeName => ({ changeName, artifactPaths: paths })) })
+    if (flag === '--specs') return out({ specs: [] })
+    if (flag === '--archived') return out({ changes: [] })
+    return out({ changes: listed.map(name => ({ name, completedTasks: 2, totalTasks: 5, lastModified: '2026-10-15T10:00:00Z' })) })
+  })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  return clock
+}
+
+// Each change keyed by its module and name: when one above it is archived between two
+// looks, a change keeps what was opened in it and its place goes to no other
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`on the ${surface}, a change keeps its own state when one above it is archived`, async ($, on) => {
+    const listed = ['add-refunds', 'add-payouts']
+    const clock = fakeTwo(on, listed)
+    await $.command.run({ command: 'spec-manager', args: 'paiement', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
+    const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
+    const shown = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
+    const keyed = async (name: string) => ((await ui.find({ key: `change:${MODULE}:${name}` })) as any)?.text as string | undefined
+
+    expect(await keyed('add-refunds')).toMatch(/add-refunds/)
+    expect(await keyed('add-payouts')).toMatch(/add-payouts/)
+    // add-payouts' third section opened by hand; add-refunds' left closed
+    expect(await shown(/Payout button/)).toBe(false)
+    await ui.press({ key: `section:${MODULE}:add-payouts:3` })
+    expect(await shown(/Payout button/)).toBe(true)
+    expect(await shown(/Refund button/)).toBe(false)
+
+    // add-refunds archived: the next look lists add-payouts alone
+    listed.splice(0, 1)
+    await clock.advance(POLL_MS)
+    await clock.settle()
+    expect(await keyed('add-refunds')).toBe(undefined)
+    expect(await keyed('add-payouts')).toMatch(/add-payouts/)
+    // The section opened in add-payouts is still open, and nothing of it went elsewhere
+    expect(await shown(/Payout button/)).toBe(true)
+    expect(await shown(/Refund button|Refunds table/)).toBe(false)
+    // Its own current section, opened by itself, as before
+    expect(await shown(/◦ 2\.3/)).toBe(true)
     await ui.unmount()
   })
 }
