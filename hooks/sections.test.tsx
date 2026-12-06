@@ -147,7 +147,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
 }
 
 // Which section opens by itself is the first one not done, whatever came before it.
-// (All done is ready to archive and none started a plan to review: neither lists sections)
+// (All done is ready to archive, which lists no section; none started is a plan to review,
+// which lists them all closed, none open by itself: see the test of the plan under review)
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`on the ${surface}, an untouched section after a done one is the one open`, async ($, on) => {
     const tasks = '## 1. Data\n\n- [x] 1.1 Refunds table\n\n## 2. Provider\n\n- [ ] 2.1 Call the refund API\n- [ ] 2.2 Retry\n\n## 3. Screens\n\n- [ ] 3.1 Refund button\n'
