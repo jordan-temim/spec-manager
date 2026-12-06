@@ -114,11 +114,6 @@ export const barSvg = ({ done, total }: Progress) => {
   )
 }
 
-// A hairline the width of the pane: stretched by the slot, one pixel high
-export const RULE_SVG =
-  `<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1" viewBox="0 0 2000 1" preserveAspectRatio="none">` +
-  `<rect width="2000" height="1" fill="${TRACK}"/></svg>`
-
 // Text written into an SVG: &, < and > would break the picture
 export const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 

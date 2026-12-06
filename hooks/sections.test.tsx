@@ -102,24 +102,28 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
-// Each change in a card of its own, as the overview's modules, and a hairline between its
-// sections: one fewer than there are sections, open or closed
+// Each change in a card of its own, as the overview's modules; its sections one under the
+// other, with no line between them, open or closed
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`on the ${surface}, the change is a card, its sections ruled apart`, async ($, on) => {
+  test(`on the ${surface}, the change is a card, its sections with no line between them`, async ($, on) => {
     const { ui } = await mount($, on, surface)
-    const card = (await ui.find({ key: `change:${MODULE}:add-refunds` })) as any
+    const change = async () => (await ui.find({ key: `change:${MODULE}:add-refunds` })) as any
+    const card = await change()
     expect(card?.props?.borderStyle).toBe('round')
     expect(card?.props?.backgroundColor).toBe(surface === 'desktop' ? '#88878010' : undefined)
     expect(card?.text).toMatch(/add-refunds/)
-    // The rules in a card: on the desktop its hairline pictures; on the terminal its runs
-    // of ─, as wide as the card's inside less the sections' indent (a 60-column pane)
+    // One border around the change, its card's: no frame around the cards as well
     const nodes = (node: any): any[] => [node, ...((node?.children ?? []) as any[]).filter(c => c && typeof c === 'object').flatMap(nodes)]
-    const rules = (card: any) =>
-      surface === 'desktop' ? nodes(card).filter(n => n.type === 'Svg' && n.props?.alt === 'separator').length : (card?.text?.match(/─+/g) ?? []).filter((run: string) => run.length === 50).length
-    expect(rules(card)).toBe(2)
-    // Still two with a section opened: the rules go between sections, not between tasks
+    // (only the node found carries its text: the others' words are read off their children)
+    const words = (node: any): string => ((node?.children ?? []) as any[]).map(c => (typeof c === 'string' ? c : c && typeof c === 'object' ? words(c) : '')).join('')
+    const bordered = nodes(await ui.find({ type: 'Box' })).filter(n => n.type === 'Box' && n.props?.borderStyle && words(n).includes('add-refunds'))
+    expect(bordered.length).toBe(1)
+    expect(words(bordered[0])).toBe(words(card))
+    // No separator anywhere in the card: no picture of one on the desktop, no run of ─
+    const ruled = (card: any) => nodes(card).some(n => n.type === 'Svg' && n.props?.alt === 'separator') || /─{3,}/.test(card?.text ?? '')
+    expect(ruled(card)).toBe(false)
     await ui.press({ key: sectionKey(3) })
-    expect(rules(await ui.find({ key: `change:${MODULE}:add-refunds` }))).toBe(2)
+    expect(ruled(await change())).toBe(false)
     await ui.unmount()
   })
 }

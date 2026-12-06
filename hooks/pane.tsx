@@ -5,7 +5,7 @@ import type { EngineInterface, RenderChildren, RenderElement, RenderInput } from
 
 import { ALL, clip, fileUrl, isNotInstalled, mdHref, mdText, settle, steps } from './model'
 import { POLL_MS, SCAN_MAX_DIRS, refresh, select, sessionOf } from './load'
-import { BAR_H, BAR_W, BLUE, BRAND_H, BRAND_W, CLAY, DOT, GREEN, MUTED, NUMBER_D, RULE_SVG, TAB_H, WASH, actorColor, barSvg, brandSvg, dotsSvg, dotsWidth, numberSvg, stepperSvg, stepperWidth, turnColor } from './svg'
+import { BAR_H, BAR_W, BLUE, BRAND_H, BRAND_W, CLAY, DOT, GREEN, MUTED, NUMBER_D, TAB_H, WASH, actorColor, barSvg, brandSvg, dotsSvg, dotsWidth, numberSvg, stepperSvg, stepperWidth, turnColor } from './svg'
 import type { Change, HelpTab, Module, Progress, Task, Turn, View } from '../types'
 
 // The same state as load.ts's: the state scan reads the atoms a file writes in its own consts
@@ -20,9 +20,9 @@ const help = atom({ plugin: 'spec-manager', key: 'help' } as const, '' as '' | H
 // The module view's insets, in columns: shared by the boxes that make them and by the
 // width a spec's name is left on its line
 const FRAME_PAD = 1 // a frame's padding, each side
-const FRAME_INSET = 2 * (1 + FRAME_PAD) // a frame's border and padding, both sides
 const CARD_PAD = 1 // a change card's padding, each side
 const CARD_INSET = 2 * (1 + CARD_PAD) // a change card's border and padding, both sides
+const CARD_TEXT = 1 + CARD_PAD // where the words start inside a change card
 const SECTION_INDENT = 2 // the sections within their change's card
 const FIELD_INDENT = 2 // a field within its change
 const LABEL_W = 11 // a field's label column
@@ -331,15 +331,6 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
     )
   }
   const none = <Text dimColor italic>  (none)</Text>
-  // The hairline between a change's sections, `indent` in from its card's inside
-  const rule = (indent: number) =>
-    Svg ? (
-      <Svg source={RULE_SVG} alt="separator" height={1} />
-    ) : (
-      // As wide as the card's inside, less the indent: the terminal's own width overran
-      // the pane and wrapped onto a second line
-      <Text dimColor>{'─'.repeat(Math.max(10, e.props.bodyColumns - FRAME_INSET - CARD_INSET - indent))}</Text>
-    )
 
   // A document to open from the pane: the words as the pane draws them, then a ↗ that
   // opens it. The link alone takes Markdown's colour, the app's own dark link blue, which
@@ -420,14 +411,13 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
     const current = isCurrentOpen ? change.sections.find(s => s.done < s.total)?.num : undefined
     return (
       <Box flexDirection="column" marginTop={1} paddingLeft={SECTION_INDENT}>
-        {change.sections.map((s, i) => {
+        {change.sections.map(s => {
           const isComplete = s.done === s.total
           // The module's path too: two modules may each have a change of the same name
           const id = `${selected}:${change.name}:${s.num}`
           const isOpen = opened[id] ?? s.num === current
           return (
             <Box flexDirection="column">
-              {i > 0 && rule(SECTION_INDENT)}
               <Box flexDirection="row" alignItems="center">
                 <Box flexGrow={1} flexShrink={1} minWidth={0}>
                   <Text dimColor={isComplete} wrap="truncate-end">{s.num} {s.title}</Text>
@@ -473,9 +463,9 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
             {specs.length === 0 && <Text dimColor>none</Text>}
             {specs.map(s => {
               const counts = ` ${s.requirements} req · ${s.scenarios} scen`
-              // What the line leaves the name: the frame, the card, the indent, the label column,
+              // What the line leaves the name: the card, the indent, the label column,
               // the counts and the ↗ taken off the pane's width
-              const room = e.props.bodyColumns - FRAME_INSET - CARD_INSET - FIELD_INDENT - LABEL_W - counts.length - ARROW.length
+              const room = e.props.bodyColumns - CARD_INSET - FIELD_INDENT - LABEL_W - counts.length - ARROW.length
               return (
                 <Box flexDirection="row">
                   <Box flexGrow={1} flexShrink={1} minWidth={0}>
@@ -529,9 +519,9 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   }
 
   // Each change in its own card, as the overview's modules: its border and, on the
-  // desktop, the wash that the frame around them leaves to them
-  const changeBlock = (change: Change) => (
-    <Box key={`change:${selected}:${change.name}`} flexDirection="column" borderStyle="round" borderColor={MUTED} backgroundColor={Svg ? WASH : undefined} paddingX={CARD_PAD} marginTop={air(1)} overflow="hidden">
+  // desktop, its wash. The first sits right under the CHANGES heading, the others a row apart
+  const changeBlock = (change: Change, isFirst = false) => (
+    <Box key={`change:${selected}:${change.name}`} flexDirection="column" borderStyle="round" borderColor={MUTED} backgroundColor={Svg ? WASH : undefined} paddingX={CARD_PAD} marginTop={isFirst ? 0 : air(1)} overflow="hidden">
       <Box flexDirection="row" alignItems="center">
         <Box flexShrink={0} marginRight={1}>
           {tagOf(change)}
@@ -785,15 +775,16 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
     <Box flexDirection="column">
       {brand(changes.filter(c => c.turn === 'you').length, changes.filter(c => c.turn === 'ai').length)}
       {nav}
-      {frame(
-        <Box flexDirection="column">
+      {/* No frame around the cards: a frame of cards drew two borders on each change. The
+          heading and its lines stand in line with the words inside the cards */}
+      <Box flexDirection="column" marginBottom={1}>
+        <Box flexDirection="column" paddingLeft={CARD_TEXT}>
           {heading('CHANGES', changes.length, changes.length > 0 && turnSummary(changes))}
           {moduleError && <Text color="error">openspec: {moduleError}</Text>}
           {changes.length === 0 && !moduleError && none}
-          {changes.map(changeBlock)}
-        </Box>,
-        false,
-      )}
+        </Box>
+        {changes.map((change, i) => changeBlock(change, i === 0))}
+      </Box>
 
       {frame(
         <Box flexDirection="column">
