@@ -127,7 +127,7 @@ export function whoseTurn(
   if (tasks.total > 0 && tasks.done === tasks.total) {
     return { phase: 'ready', turn: 'you' }
   }
-  // /opsx:propose writes the four documents in one go, then stops: the plan waits for review
+  // /openspec-propose writes the four documents in one go, then stops: the plan waits for review
   if (tasks.done === 0) {
     return { phase: 'review', turn: 'you' }
   }

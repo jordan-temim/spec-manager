@@ -37,16 +37,16 @@ for (const surface of ['terminal', 'desktop'] as const) {
       expect(await shown(/How spec manager works/)).toBe(false)
 
       await ui.press({ key: 'help:open' })
-      // The cycle first: every /opsx step, the optional ones said so, the pane itself gone
+      // The cycle first: every OpenSpec step, the optional ones said so, the pane itself gone
       expect(await shown(/How spec manager works/)).toBe(true)
-      for (const command of ['propose', 'apply', 'archive']) expect(await shown(new RegExp(`^/opsx:${command}$`))).toBe(true)
-      for (const command of ['explore', 'update', 'sync']) expect(await shown(new RegExp(`^/opsx:${command} · optional$`))).toBe(true)
+      for (const command of ['propose', 'apply-change', 'archive-change']) expect(await shown(new RegExp(`^/openspec-${command}$`))).toBe(true)
+      for (const command of ['explore', 'update-change', 'sync-specs']) expect(await shown(new RegExp(`^/openspec-${command} · optional$`))).toBe(true)
       expect(await shown(/^CHANGES$/)).toBe(false)
 
       await ui.press({ key: 'help-tab:marks' })
       expect(await shown(/^A task to do: the AI builds them all$/)).toBe(true)
       expect(await shown(/task for you/i)).toBe(false)
-      expect(await shown(/^\/opsx:propose$/)).toBe(false)
+      expect(await shown(/^\/openspec-propose$/)).toBe(false)
       // The ↗ is the desktop's alone, as the links it explains
       expect(await shown(/in the Files tab/)).toBe(surface === 'desktop')
 

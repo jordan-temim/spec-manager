@@ -56,7 +56,7 @@ const withPane = async ($: any, check: (ui: any) => Promise<void>, surface: 'ter
 test('ready to archive with no spec to merge: no "will merge 0 specs" line', async ($, on) => {
   fakeRepo(on, '## 1. Docs\n\n- [x] 1.1 Write it\n', { completedTasks: 1, totalTasks: 1 }, [])
   await withPane($, async ui => {
-    expect(await ui.find({ type: 'Text', text: /\/opsx:archive/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\/openspec-archive-change/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Archiving will merge/ })).toBe(undefined)
   })
 })
@@ -96,7 +96,7 @@ test("the reader's plan to review waits on the reader, with what to type", async
   fakeRepo(on, '## 1. Data\n\n- [ ] 1.1 Table\n', { completedTasks: 0, totalTasks: 1 }, ['refunds'])
   await withPane($, async ui => {
     expect(await ui.find({ type: 'Text', text: /Waiting on you/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /\/opsx:apply/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\/openspec-apply-change/ })).toBeDefined()
     // The logo, the pane's first picture, plays it: the dot runs to the blue alone
     const logo = ((await ui.find({ type: 'Svg' })) as any)?.props?.source as string
     expect(logo).toContain('>spec</tspan>')

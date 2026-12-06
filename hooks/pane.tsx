@@ -31,17 +31,17 @@ const HELP_TABS: readonly (readonly [HelpTab, string])[] = [
   ['marks', 'Marks'],
   ['commands', 'Commands'],
 ]
-// Every /opsx step, in order: who takes it, its name, what it does, whether it may be
+// Every OpenSpec step, in order: who takes it, its name, what it does, whether it may be
 // skipped. Reviewing is no command: the pane reads it from the files, all written and
 // no task checked
 const HELP_CYCLE: readonly (readonly [Turn, string, string, boolean])[] = [
-  ['you', '/opsx:explore', 'Think it through with the AI first: nothing is written.', true],
-  ['ai', '/opsx:propose', 'The AI writes the proposal, the specs, the design and the tasks.', false],
+  ['you', '/openspec-explore', 'Think it through with the AI first: nothing is written.', true],
+  ['ai', '/openspec-propose', 'The AI writes the proposal, the specs, the design and the tasks.', false],
   ['you', 'You review the plan', 'Open questions first; the pane shows it all.', false],
-  ['ai', '/opsx:update', 'The AI revises the plan as your review asks, and keeps it coherent.', true],
-  ['ai', '/opsx:apply', 'The AI builds and checks the tasks off; the green bar moves.', false],
-  ['ai', '/opsx:sync', "The change's specs merged into the module's, without archiving.", true],
-  ['you', '/opsx:archive', "Every task checked: you close the change, its specs join the module's.", false],
+  ['ai', '/openspec-update-change', 'The AI revises the plan as your review asks, and keeps it coherent.', true],
+  ['ai', '/openspec-apply-change', 'The AI builds and checks the tasks off; the green bar moves.', false],
+  ['ai', '/openspec-sync-specs', "The change's specs merged into the module's, without archiving.", true],
+  ['you', '/openspec-archive-change', "Every task checked: you close the change, its specs join the module's.", false],
 ]
 const HELP_COMMANDS: readonly (readonly [string, string])[] = [
   ['/spec-manager', 'Opens the pane, or brings it back'],
@@ -459,7 +459,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
     )
   }
 
-  // The plan in a few lines, for the review between /opsx:propose and /opsx:apply
+  // The plan in a few lines, for the review between /openspec-propose and /openspec-apply-change
   const planDigest = (change: Change) => {
     const { why, specs, decisions, openQuestions, files = {} } = change.digest
     return (
@@ -496,7 +496,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
             undefined,
             files.design,
           )}
-        {/* The questions themselves, in your colour: they wait on you before /opsx:apply */}
+        {/* The questions themselves, in your colour: they wait on you before /openspec-apply-change */}
         {openQuestions.length > 0 && (
           <Box flexDirection="column" paddingLeft={2}>
             <Text bold color={BLUE}>
@@ -554,11 +554,11 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       {change.phase === 'review' && (
         <Box flexDirection="column">
           {!isLight && planDigest(change)}
-          {/* /opsx:apply writes no file until a task is checked: say so, for a long first task */}
+          {/* /openspec-apply-change writes no file until a task is checked: say so, for a long first task */}
           {waitingOn(
             change,
             <Box flexDirection="column">
-              {hint('Review the plan, then /opsx:apply')}
+              {hint('Review the plan, then /openspec-apply-change')}
               {hint(
                 change.tasks.total === 0
                   ? 'tasks.md lists no task yet: nothing to apply until it does.'
@@ -583,7 +583,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
                 `Archiving will merge ${change.digest.specs.length} spec${change.digest.specs.length === 1 ? '' : 's'}: ` +
                   change.digest.specs.map(s => s.name).join(' · '),
               )}
-            {hint('/opsx:archive')}
+            {hint('/openspec-archive-change')}
           </Box>,
         )}
 

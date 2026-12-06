@@ -64,7 +64,7 @@ Screenshots from a demo repository (a gym management app); the conversation, the
 | Phase | When | Next step by | Below the stepper |
 | --- | --- | --- | --- |
 | Planning | a planning document is missing | `AI` | the document to write next |
-| Plan to review | every planning document written, no task checked (also while `/opsx:apply` works on its first task: the pane moves on once a task is checked) | `YOU` | the plan in a few lines: why, specs (requirements, scenarios), decisions, the open questions written out, task count; on the desktop, a ↗ beside each label (Why, a spec's name, Decisions, Tasks) opens the document it was read from in the Files tab |
+| Plan to review | every planning document written, no task checked (also while `/openspec-apply-change` works on its first task: the pane moves on once a task is checked) | `YOU` | the plan in a few lines: why, specs (requirements, scenarios), decisions, the open questions written out, task count; on the desktop, a ↗ beside each label (Why, a spec's name, Decisions, Tasks) opens the document it was read from in the Files tab |
 | Implementing | at least one task checked | `AI` | progress per section, the tasks of the current one, the AI's next task |
 | Ready to archive | every task checked | `YOU` | the specs archiving will merge |
 
@@ -74,7 +74,7 @@ A plan to review sums up the change in a few lines before any code is written:
 
 A planning document a change skips (`skip_specs: true` in its `.openspec.yaml`, for a change that modifies no spec) counts as written and reads `– specs` in the stepper.
 
-The tag is inferred from OpenSpec's files alone, with no convention of the pane's own in them: OpenSpec says nothing of who does a task, so while tasks are checked the AI builds. OpenSpec does not record reviews: a checked box means the task was checked, not that someone reviewed it. `/opsx:explore` writes no file, so exploring shows nothing until a change exists.
+The tag is inferred from OpenSpec's files alone, with no convention of the pane's own in them: OpenSpec says nothing of who does a task, so while tasks are checked the AI builds. OpenSpec does not record reviews: a checked box means the task was checked, not that someone reviewed it. `/openspec-explore` writes no file, so exploring shows nothing until a change exists.
 
 `SPECS` lists the main specs (`openspec/specs/`) with their requirement count; `ARCHIVED` the three most recent archived changes. Both start closed, their heading and count only: `›` opens one, `⌄` closes it, for the rest of the session.
 
@@ -121,6 +121,7 @@ Only the current step is coloured, and a slow light band sweeps across it (off w
 
 - Claude Code 2.1.309 or later: the hooks module is split in several files, which older versions do not follow. On an older version, `claude plugin list` shows the plugin as `failed to load` (before 2.1.293, `Hook load failed: … "hooks" … expected record`; up to 2.1.308, `$ is followed only into a function declared in this same file`): run `claude update`.
 - The `openspec` CLI on the `PATH` of the process running Claude Code (the pane runs `openspec list` and `openspec status --json`).
+  The pane names OpenSpec's skills, the commands `openspec init` installs (`/openspec-propose`, `/openspec-apply-change`…), the only ones OpenSpec 2 installs. A project set up with OpenSpec 1 has them too, next to the older `/opsx:propose`, `/opsx:apply`…, which do the same.
   Installed with a Node version manager (mise, nvm…)? It sets the `PATH` in your interactive shell only, which the desktop app does not load: the pane then says `openspec` was not found. A small wrapper in `~/.local/bin/openspec` (a folder Claude Code's own install puts on the `PATH`) fixes that.
 
   With [mise](https://mise.jdx.dev), once OpenSpec is a mise tool (`"npm:@fission-ai/openspec" = "latest"` under `[tools]` in `~/.config/mise/config.toml`, then `mise install`):

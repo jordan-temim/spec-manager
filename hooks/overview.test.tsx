@@ -100,7 +100,7 @@ test('/spec-manager <module> opens that module, its change the reader\'s like an
   expect(await ui.find({ type: 'Text', text: /variants/ })).toBeDefined()
   // A plan to review: it waits on the reader, with what to type, whoever wrote it
   expect(await ui.find({ type: 'Text', text: /^● Waiting on you$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Review the plan, then \/opsx:apply/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Review the plan, then \/openspec-apply-change/ })).toBeDefined()
   // No author anywhere: nothing waits on anyone else
   expect(await ui.find({ type: 'Text', text: /Waiting on (?!you)/ })).toBe(undefined)
   await ui.unmount()
