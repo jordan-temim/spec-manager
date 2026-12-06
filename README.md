@@ -41,7 +41,7 @@ With several modules, the session opened at the repository top shows an overview
 
 <p align="center"><img src="https://github.com/jordan-temim/spec-manager/releases/download/v0.1.0/desktop-overview.png" alt="The overview in the desktop pane: five modules, three changes waiting on you, two on the AI" /></p>
 
-`Open ›` on a module shows its changes, each in a card of its own: its stepper, its task progress per `tasks.md` section, and the AI's next task. The section under way lists its tasks (✓ done, ◦ to do); `›` opens any other section, `⌄` closes it, for the rest of the session.
+`Open ›` on a module shows its changes: each one with its stepper, its task progress per `tasks.md` section, and the AI's next task. The section under way lists its tasks (✓ done, ◦ to do); `›` opens any other section, `⌄` closes it, for the rest of the session.
 
 <p align="center"><img src="https://github.com/jordan-temim/spec-manager/releases/download/v0.1.0/desktop-module.png" alt="A module in the desktop pane: a change being implemented with its next task waiting on you, and a change the AI is planning" /></p>
 
@@ -111,7 +111,7 @@ Each colour means one thing everywhere in the pane, on light and dark themes ali
 | Meadow green `#5fa83a` | the spec: progress against it | filled bars; a card's frame under the pointer; *spec* in the logo (in live-review, a drift from the spec) |
 | Grey `#8f8d86` | done | done steps, frames |
 | Outlined pale grey | to come | upcoming steps |
-| See-through grey `#88878010` | a block | behind frames, module cards and change cards, on the desktop |
+| See-through grey `#88878010` | a block | behind frames and module cards, on the desktop |
 
 The logo tells the same story: a step done in grey, one the AI took in terracotta, the one waiting on you in blue, then *spec* in the spec's green. On the desktop it also plays whose move the changes shown wait on: a white dot runs the thread to the terracotta step, which bumps, when the AI has a move; to the blue one when you have; to one then the other when both do (the overview counts every module's changes). It stays still when nothing waits, and under reduced motion.
 

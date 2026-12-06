@@ -102,37 +102,6 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
-// Each change in a card of its own, as the overview's modules; its sections one under the
-// other, with no line between them, open or closed
-for (const surface of ['terminal', 'desktop'] as const) {
-  test(`on the ${surface}, the change is a card, its sections with no line between them`, async ($, on) => {
-    const { ui } = await mount($, on, surface)
-    const change = async () => (await ui.find({ key: `change:${MODULE}:add-refunds` })) as any
-    const card = await change()
-    expect(card?.props?.borderStyle).toBe('round')
-    expect(card?.props?.backgroundColor).toBe(surface === 'desktop' ? '#88878010' : undefined)
-    expect(card?.text).toMatch(/add-refunds/)
-    // One border around the change, its card's: no frame around the cards as well
-    const nodes = (node: any): any[] => [node, ...((node?.children ?? []) as any[]).filter(c => c && typeof c === 'object').flatMap(nodes)]
-    // (only the node found carries its text: the others' words are read off their children)
-    const words = (node: any): string => ((node?.children ?? []) as any[]).map(c => (typeof c === 'string' ? c : c && typeof c === 'object' ? words(c) : '')).join('')
-    const bordered = nodes(await ui.find({ type: 'Box' })).filter(n => n.type === 'Box' && n.props?.borderStyle && words(n).includes('add-refunds'))
-    expect(bordered.length).toBe(1)
-    expect(words(bordered[0])).toBe(words(card))
-    // No separator anywhere in the card: no picture of one on the desktop, no run of ─ in
-    // any Text on the terminal, alone, indented or beside other words (the card's own
-    // border is a prop, not its words)
-    const ruled = (card: any) => nodes(card).some(n => (n.type === 'Svg' && n.props?.alt === 'separator') || (n.type === 'Text' && /─{3,}/.test(words(n))))
-    const text = (...children: string[]) => ({ type: 'Box', children: [{ type: 'Text', children }] })
-    for (const line of ['─'.repeat(50), `  ${'─'.repeat(46)}`, `${'─'.repeat(46)}  `, `1 Data ${'─'.repeat(10)}`]) expect(ruled(text(line))).toBe(true)
-    expect(ruled(text('2', '/', '3'))).toBe(false)
-    expect(ruled(card)).toBe(false)
-    await ui.press({ key: sectionKey(3) })
-    expect(ruled(await change())).toBe(false)
-    await ui.unmount()
-  })
-}
-
 // While the plan is reviewed, no box checked: the sections show under the plan, every one
 // closed, a line each; a press opens one. An apply whose agents work in parallel checks
 // no box for a while: its tasks are there all the same
