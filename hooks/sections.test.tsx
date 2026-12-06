@@ -123,6 +123,14 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
+// Each change keyed by its module and name, so a change archived or moved between two
+// looks takes nothing of another's place
+test('each change is keyed by its module and name', async ($, on) => {
+  const { ui } = await mount($, on, 'desktop')
+  expect(((await ui.find({ key: `change:${MODULE}:add-refunds` })) as any)?.text).toMatch(/add-refunds/)
+  await ui.unmount()
+})
+
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`on the ${surface}, SPECS and ARCHIVED start closed and a press opens them`, async ($, on) => {
     const { ui, shown } = await mount($, on, surface)
