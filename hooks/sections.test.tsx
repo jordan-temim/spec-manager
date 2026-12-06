@@ -102,6 +102,27 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
+// While the plan is reviewed, no box checked: the sections show under the plan, every one
+// closed, a line each; a press opens one. An apply whose agents work in parallel checks
+// no box for a while: its tasks are there all the same
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`on the ${surface}, the plan under review lists its sections, all closed`, async ($, on) => {
+    const { ui, shown } = await mount($, on, surface, TASKS.replace(/- \[x\]/g, '- [ ]'))
+
+    expect(await shown(/^1 Data$/)).toBe(true)
+    expect(await shown(/^2 Provider$/)).toBe(true)
+    expect(await shown(/^3 Screens$/)).toBe(true)
+    expect(await shown(/^0\/3$/)).toBe(true)
+    for (const task of [/Refunds table/, /Call the refund API/, /Retry on timeout/, /Refund button/]) expect(await shown(task)).toBe(false)
+
+    await ui.press({ key: sectionKey(2) })
+    expect(await shown(/◦ 2\.1/)).toBe(true)
+    expect(await shown(/Retry on timeout/)).toBe(true)
+    expect(await shown(/Refunds table/)).toBe(false)
+    await ui.unmount()
+  })
+}
+
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`on the ${surface}, SPECS and ARCHIVED start closed and a press opens them`, async ($, on) => {
     const { ui, shown } = await mount($, on, surface)

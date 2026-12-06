@@ -415,8 +415,9 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
 
   // Each section opens on its tasks: the current one by itself, the others on a press.
   // ✓ done, ◦ to do: every task the AI's, as OpenSpec says nothing of who does one
-  const sectionBars = (change: Change) => {
-    const current = change.sections.find(s => s.done < s.total)?.num
+  // `isCurrentOpen` false, as while the plan is reviewed: every section closed, a line each
+  const sectionBars = (change: Change, isCurrentOpen = true) => {
+    const current = isCurrentOpen ? change.sections.find(s => s.done < s.total)?.num : undefined
     return (
       <Box flexDirection="column" marginTop={1} paddingLeft={2}>
         {change.sections.map(s => {
@@ -554,6 +555,9 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       {change.phase === 'review' && (
         <Box flexDirection="column">
           {!isLight && planDigest(change)}
+          {/* The tasks to review, every section closed under the plan: they are also what
+              an apply, its agents working in parallel, works on before any box is checked */}
+          {sectionBars(change, false)}
           {/* /openspec-apply-change writes no file until a task is checked: say so, for a long first task */}
           {waitingOn(
             change,

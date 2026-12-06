@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { POLL_MS } from './load'
+
 // What the pane reads stays inside the repository: never through a symbolic link, never a
 // path openspec answers, only the .md documents found in a change's own folder. Each test
 // builds a repository of `tree` (a folder's entries, each a dir, a file or a link) and
@@ -197,7 +199,7 @@ test('a session opened in a module whose openspec/ is a symbolic link lists noth
   const { reads, lists, runs, clock } = fakeRepo(on, tree, { cwd: MODULE })
   await open($, clock, '', MODULE)
   // A few polls: each would fingerprint the module's openspec/ again
-  await clock.advance(3 * 30000)
+  await clock.advance(3 * POLL_MS)
   await clock.settle()
   expect(lists.filter(path => path === `${MODULE}/openspec` || path.startsWith(`${MODULE}/openspec/`))).toEqual([])
   expect(reads).toEqual([])
@@ -241,7 +243,7 @@ test('an openspec/ that is a symbolic link does not have the tree walked again a
   // The first look did walk the tree
   expect(first).toBeGreaterThan(0)
   // Three polls, well before the search's own 5 minutes: none walks the tree again
-  for (let i = 0; i < 3; i++) await clock.advance(30000)
+  for (let i = 0; i < 3; i++) await clock.advance(POLL_MS)
   await clock.settle()
   expect(walks()).toBe(first)
   expect(runs.filter(run => run.argv[0] === 'openspec')).toEqual([])
@@ -265,7 +267,7 @@ test('the fingerprint of the files does not walk into a symbolic link', async ($
   tree[`${MODULE}/openspec/shared`] = [['deep', 'dir']]
   const { lists, clock } = fakeRepo(on, tree)
   await open($, clock)
-  await clock.advance(30000)
+  await clock.advance(POLL_MS)
   await clock.settle()
   expect(lists).not.toContain(`${MODULE}/openspec/shared`)
 })

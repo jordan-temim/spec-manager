@@ -15,9 +15,9 @@ export const ARCHIVED_SHOWN = 3
 export const SCAN_DEPTH = 5
 export const SCAN_MAX_DIRS = 2000
 export const DISCOVER_EVERY_MS = 300000
-// The pane reads the files every 30 seconds; the search for modules, every 5 minutes, runs
+// The pane reads the files every 15 seconds; the search for modules, every 5 minutes, runs
 // at the first poll past it
-export const POLL_MS = 30000
+export const POLL_MS = 15000
 export const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'build', 'target', 'vendor', 'openspec'])
 
 export const view = atom({ plugin: 'spec-manager', key: 'view' } as const, { roots: [], modules: [] } as View)

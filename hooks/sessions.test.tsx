@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { POLL_MS } from './load'
+
 // Sessions in one process: each in its own repository keeps its own modules and pane, and
 // one that goes on after /clear keeps its state
 const REPOS = { a: '/repo-a', b: '/repo-b' }
@@ -107,21 +109,21 @@ test('after /clear, the pane goes on with its state and its countdown', async ($
   await clock.settle()
   await clock.advance(3000)
   await clock.settle()
-  expect(await countdown()).toBe('refresh in 27s')
+  expect(await countdown()).toBe(`refresh in ${POLL_MS / 1000 - 3}s`)
 
   // /clear: the session ends, the process goes on under another id
   await $.session.end({ reason: 'clear', sessionId: 'before-clear', resume: { id: 'before-clear' } })
   id = 'after-clear'
   await clock.advance(2000)
   await clock.settle()
-  expect(await countdown()).toBe('refresh in 25s')
+  expect(await countdown()).toBe(`refresh in ${POLL_MS / 1000 - 5}s`)
   // The pane opened once, by /spec-manager: /clear does not open it again
   expect(opened).toEqual(['before-clear'])
   // Past the poll, which now runs under the new id: the countdown starts over, and the
   // pane still shows the module's change, read again by that poll
-  await clock.advance(26000)
+  await clock.advance(POLL_MS - 4000)
   await clock.settle()
-  expect(await countdown()).toBe('refresh in 29s')
+  expect(await countdown()).toBe(`refresh in ${POLL_MS / 1000 - 1}s`)
   expect(await drawn($, /paiement-change/)).toBeDefined()
   // The command still knows the modules found before
   expect(await run($, 'paiement')).toBe('Showing packages/paiement.')
@@ -147,6 +149,6 @@ test('a session that ends leaves the other one as it was', async ($, on) => {
   await clock.settle()
   // b goes on: its module, its countdown, its command
   expect(await drawn($, /catalogue-change/)).toBeDefined()
-  expect(await countdown()).toBe('refresh in 27s')
+  expect(await countdown()).toBe(`refresh in ${POLL_MS / 1000 - 3}s`)
   expect(await run($, 'catalogue')).toBe('Showing packages/catalogue.')
 })

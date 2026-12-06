@@ -20,7 +20,7 @@ async function arm($: EngineInterface, s: Session, first = true) {
   s.nextPollAt = (await $.clock.now()) + POLL_MS
   for (const timer of s.timers) timer.cancel()
   s.timers = [
-    // The pane reads files only: it looks again every 30 seconds. While it has no module,
+    // The pane reads files only: it looks again every 15 seconds. While it has no module,
     // it looks only where `openspec init` is run, so one shows up without walking a large
     // repository's tree each time (the whole tree is walked again every 5 minutes)
     $.clock.every(POLL_MS, () => {

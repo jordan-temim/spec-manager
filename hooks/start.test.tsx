@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { DISCOVER_EVERY_MS, POLL_MS } from './load'
 
 // Nothing runs at session start: /spec-manager starts the pane and its polling, which
-// looks at the files every 30 seconds and searches the tree for modules every 5 minutes
+// looks at the files every 15 seconds and searches the tree for modules every 5 minutes
 
 const MODULE = '/repo/pay'
 
@@ -33,8 +33,8 @@ const fakeRepo = (on: any) => {
   return { lists, runs, clock, looks, searches }
 }
 
-test('the files every 30 seconds, the tree every 5 minutes', () => {
-  expect(POLL_MS).toBe(30000)
+test('the files every 15 seconds, the tree every 5 minutes', () => {
+  expect(POLL_MS).toBe(15000)
   expect(DISCOVER_EVERY_MS).toBe(300000)
 })
 
@@ -47,7 +47,7 @@ test('a session start runs nothing, lists nothing, until /spec-manager', async (
   expect(runs).toEqual([])
 })
 
-test('after /spec-manager, a look every 30 seconds and a search every 5 minutes',
+test('after /spec-manager, a look every 15 seconds and a search every 5 minutes',
   // Five minutes of the clock's one-second ticks take real time: more than the default
   // 5 seconds on a busy machine
   { timeoutMs: 20000 },
