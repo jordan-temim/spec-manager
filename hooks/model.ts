@@ -135,13 +135,25 @@ export function whoseTurn(
   return { phase: 'implementing', turn: 'ai', aiNext: open[0] }
 }
 
+// The <!-- --> comments taken out again and again until none is left: one pass over
+// `<!<!-- x -->-- y -->` left a comment, `<!-- y -->`, made of what it took out
+export function stripComments(text: string): string {
+  let before: string
+  let after = text
+  do {
+    before = after
+    after = before.replace(/<!--[\s\S]*?-->/g, '')
+  } while (after !== before)
+  return after
+}
+
 // First sentence of the proposal's `## Why`
 export function whyLine(proposal: string): string | undefined {
   // Up to the next section only: an empty Why is no Why, not the first bullet of What Changes
   // Headings read whatever their case: `## why` is the Why
   const after = unix(proposal).split(/^## Why\s*$/im)[1]?.split(/^#{1,2} /m)[0]
   // The template's <!-- prompt --> comments are not the Why
-  const line = after?.replace(/<!--[\s\S]*?-->/g, '').split('\n').find(l => l.trim() !== '' && !l.startsWith('#'))
+  const line = after === undefined ? undefined : stripComments(after).split('\n').find(l => l.trim() !== '' && !l.startsWith('#'))
   if (!line) return undefined
   // A Why opening on a bullet or a quote: the sentence without its mark
   const text = line.replace(/^\s*(?:[-*>]|\d+\.)\s+/, '').trim()

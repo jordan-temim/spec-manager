@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { artifactsFrom, isDocOf, isPlainName, artifactsFromFiles, fileUrl, isNotInstalled, mdHref, mdText, moduleName, clip, parseDesign, parseTasks, partialMatches, resolveModule, settle, specCounts, specName, steps, whoseTurn, whyLine } from './model'
+import { artifactsFrom, isDocOf, isPlainName, artifactsFromFiles, fileUrl, isNotInstalled, mdHref, mdText, moduleName, clip, parseDesign, parseTasks, partialMatches, resolveModule, settle, specCounts, specName, steps, stripComments, whoseTurn, whyLine } from './model'
 import type { Artifact, Change } from '../types'
 
 const TASKS = `# Tasks
@@ -141,6 +141,16 @@ describe('plan digest', () => {
   test("the template's comment under Why is not the Why", () => {
     expect(whyLine('## Why\n\n<!-- Explain the motivation for this change. -->\n\nRefunds are manual.\n')).toBe('Refunds are manual.')
     expect(whyLine('## Why\n\n<!-- Explain\nthe motivation -->\n\n## What Changes\n')).toBe(undefined)
+  })
+
+  test('a comment that one pass would leave behind is taken out too', () => {
+    // One pass took `<!-- x -->` out of `<!<!-- x -->-- y -->` and left `<!-- y -->`
+    expect(stripComments('<!<!-- x -->-- y -->Refunds')).toBe('Refunds')
+    expect(stripComments('a<!-- 1 --><!-- 2 -->b')).toBe('ab')
+    expect(stripComments('no comment')).toBe('no comment')
+    // A comment never closed is left as it is: nothing to take out
+    expect(stripComments('<!-- open')).toBe('<!-- open')
+    expect(whyLine('## Why\n\n<!<!-- x -->-- Explain the motivation -->\n\nRefunds are manual.\n')).toBe('Refunds are manual.')
   })
 
   test('a proposal with no Why gives no line, not another section\'s', () => {
