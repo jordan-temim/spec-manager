@@ -65,7 +65,7 @@ Screenshots from a demo repository (a gym management app); the conversation, the
 | --- | --- | --- | --- |
 | Planning | a planning document is missing | `AI` | the document to write next |
 | Plan to review | every planning document written, no task checked (also while `/openspec-apply-change` works on its first task: the pane moves on once a task is checked) | `YOU` | the plan in a few lines: why, specs (requirements, scenarios), decisions, the open questions written out, task count; on the desktop, a ↗ beside each label (Why, a spec's name, Decisions, Tasks) opens the document it was read from in the Files tab |
-| Implementing | at least one task checked | `AI` | progress per section, the tasks of the current one, the AI's next task |
+| Implementing | at least one task checked | `AI` | the task count, its Tasks ↗ opening `tasks.md` on the desktop; progress per section, the tasks of the current one, the AI's next task |
 | Ready to archive | every task checked | `YOU` | the specs archiving will merge |
 
 A plan to review sums up the change in a few lines before any code is written:

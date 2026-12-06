@@ -121,6 +121,29 @@ test('a design.md that answers a read but is not in the change folder is not rea
     expect(await ui.find({ type: 'Markdown', text: /design\.md/ })).toBe(undefined)
   })
 })
+// While the AI builds, tasks.md opens from its own line above the sections, on the
+// desktop; the terminal shows the label alone. The other documents stay with the review
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`on the ${surface}, implementing: the Tasks line ${surface === 'desktop' ? 'opens tasks.md' : 'stays plain'}`, async ($, on) => {
+    fakeRepo(on, '## 1. Data\n\n- [x] 1.1 Table\n- [ ] 1.2 Endpoint\n\n## 2. Docs\n\n- [ ] 2.1 Write it\n', { completedTasks: 1, totalTasks: 3 }, ['refunds'], '## Decisions\n\n### D1. Provider API\n')
+    await withPane(
+      $,
+      async ui => {
+        expect(await ui.find({ type: 'Text', text: /^2 sections · 3 tasks$/ })).toBeDefined()
+        expect(await ui.find({ type: 'Text', text: /^1 Data$/ })).toBeDefined()
+        if (surface === 'desktop') {
+          expect(((await ui.find({ type: 'Markdown', text: /^\*\*Tasks\*\*/ })) as any)?.props?.text).toBe(`**Tasks** [↗](file://${CHANGE}/tasks.md)`)
+          expect(await ui.find({ type: 'Markdown', text: /design\.md|proposal\.md|spec\.md/ })).toBe(undefined)
+        } else {
+          expect(await ui.find({ type: 'Markdown' })).toBe(undefined)
+          expect(await ui.find({ type: 'Text', text: /^Tasks$/ })).toBeDefined()
+        }
+      },
+      surface,
+    )
+  })
+}
+
 const REVIEW = ['## 1. Data\n\n- [ ] 1.1 Table\n', { completedTasks: 0, totalTasks: 1 }, ['refunds']] as const
 
 test('open questions on a plan: in your blue', async ($, on) => {

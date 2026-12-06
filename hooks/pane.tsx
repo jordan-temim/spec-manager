@@ -569,8 +569,24 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
         </Box>
       )}
 
+      {/* While the AI builds, tasks.md is the document that moves: its line, as in the
+          review, opens it above the sections */}
       {change.phase === 'implementing' && (
-        <Box flexDirection="column">{sectionBars(change)}</Box>
+        <Box flexDirection="column">
+          {!isLight && (
+            <Box marginTop={1}>
+              {field(
+                'Tasks',
+                <Text>
+                  {change.sections.length} sections · {change.tasks.total} tasks
+                </Text>,
+                undefined,
+                change.digest.files?.tasks,
+              )}
+            </Box>
+          )}
+          {sectionBars(change)}
+        </Box>
       )}
 
       {change.phase === 'ready' &&
