@@ -78,11 +78,19 @@ export const register: Register = on => {
       const s = await sessionOf($)
       if (!s.hasOpened && (await openspecHere($))) {
         s.hasOpened = true
-        // Refused (no surface to seat it yet): /spec-manager opens it
-        void $.ui.open({ id: PANE, title: TITLE }).catch(() => {
-          s.hasOpened = false
-        })
+        const isOpen = $.ui.open({ id: PANE, title: TITLE }).then(
+          () => true,
+          () => false,
+        )
         await arm($, s)
+        // Refused (no surface to seat it yet): nothing stays armed for a pane not shown, and
+        // /spec-manager opens it. Awaited after arming, so the timers to stop are there
+        void isOpen.then(ok => {
+          if (ok) return
+          s.hasOpened = false
+          for (const timer of s.timers) timer.cancel()
+          s.timers = []
+        })
       } else if (s.hasOpened) await arm($, s)
     } catch {
       // No pane for this session, nothing else held up

@@ -33,11 +33,12 @@ const ARTIFACTS = {
 type Init = { env?: Record<string, string>; timeoutMs?: number }
 type Seen = { reads: string[]; lists: string[]; exists: string[]; runs: string[][]; inits: (Init | undefined)[]; conversation: string[] }
 
-const session = (on: any): { seen: Seen; clock: ReturnType<typeof mock.clock> } => {
+// `cwd`: the session's folder, the repository top unless said
+const session = (on: any, cwd = REPO): { seen: Seen; clock: ReturnType<typeof mock.clock> } => {
   const seen: Seen = { reads: [], lists: [], exists: [], runs: [], inits: [], conversation: [] }
   const clock = mock.clock(on)
   mock.store(on)
-  on('session.cwd', () => ({ value: REPO }))
+  on('session.cwd', () => ({ value: cwd }))
   on('fs.exists', (_: unknown, e: { path: string }) => {
     seen.exists.push(e.path)
     return { value: EXISTING.has(e.path) }
@@ -77,26 +78,10 @@ const session = (on: any): { seen: Seen; clock: ReturnType<typeof mock.clock> } 
 const PANE = { component: 'Pane', requestId: 'spec-manager' } as const
 const props = { title: 'Spec Manager', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as const
 
-test('a whole session reads OpenSpec files and runs openspec only, and nothing of the conversation', async ($, on) => {
-  const { seen, clock } = session(on)
-  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  // Its module deeper than the session's folder: before /spec-manager, only that folder
-  // listed (for an openspec/ of its own) and its .git tested; no file read, no openspec or
-  // git run, however long the session waits
-  await clock.advance(10 * 60000)
-  await clock.settle()
-  expect(seen).toEqual({ reads: [], lists: [REPO], exists: [`${REPO}/.git`], runs: [], inits: [], conversation: [] })
-  await $.command.run({ command: 'spec-manager', args: 'paiement', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
-    expect(await ui.find({ type: 'Text', text: /add-refunds/ })).toBeDefined()
-    await ui.unmount()
-  }
-  // A few polls, the countdown ticking in between
-  await clock.advance(35000)
-  await clock.settle()
-
+// What a session may have done: read the changes' OpenSpec documents, listed and tested
+// folders of the repository, run openspec in listing mode with its telemetry off; nothing of
+// the conversation
+const expectOpenSpecOnly = (seen: Seen) => {
   // Nothing of the conversation, nothing sent out
   expect(seen.conversation).toEqual([])
 
@@ -126,4 +111,41 @@ test('a whole session reads OpenSpec files and runs openspec only, and nothing o
     expect(seen.inits[i]?.env?.OPENSPEC_TELEMETRY).toBe('0')
     expect(seen.inits[i]?.env?.DO_NOT_TRACK).toBe('1')
   })
+}
+
+test('a whole session reads OpenSpec files and runs openspec only, and nothing of the conversation', async ($, on) => {
+  const { seen, clock } = session(on)
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  // Its module deeper than the session's folder: before /spec-manager, only that folder
+  // listed (for an openspec/ of its own) and its .git tested; no file read, no openspec or
+  // git run, however long the session waits
+  await clock.advance(10 * 60000)
+  await clock.settle()
+  expect(seen).toEqual({ reads: [], lists: [REPO], exists: [`${REPO}/.git`], runs: [], inits: [], conversation: [] })
+  await $.command.run({ command: 'spec-manager', args: 'paiement', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
+    expect(await ui.find({ type: 'Text', text: /add-refunds/ })).toBeDefined()
+    await ui.unmount()
+  }
+  // A few polls, the countdown ticking in between
+  await clock.advance(35000)
+  await clock.settle()
+
+  expectOpenSpecOnly(seen)
+})
+
+test('a session started in a module opens by itself: still OpenSpec files and openspec only, nothing of the conversation', async ($, on) => {
+  const { seen, clock } = session(on, MODULE)
+  await $.session.start({ cwd: MODULE, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  // Its own openspec/ found at once: the module's folder is the first listed, the way up
+  // stops there (the pane's search of the tree, from the top, comes after)
+  expect(seen.lists[0]).toBe(MODULE)
+  expect(seen.lists[1]).not.toBe('/repo/packages')
+  // No /spec-manager: the pane opened by itself and reads, a few polls with the countdown
+  await clock.advance(35000)
+  await clock.settle()
+  expectOpenSpecOnly(seen)
 })

@@ -8,16 +8,18 @@ import { DISCOVER_EVERY_MS, POLL_MS } from './load'
 
 const MODULE = '/repo/pay'
 
-const fakeRepo = (on: any) => {
+// `cwd`: the session's folder, the repository top unless said
+const fakeRepo = (on: any, cwd = '/repo') => {
   const lists: string[] = []
+  const opened: string[] = []
   const runs: string[][] = []
   const clock = mock.clock(on)
   mock.store(on)
-  on('session.cwd', () => ({ value: '/repo' }))
+  on('session.cwd', () => ({ value: cwd }))
   on('fs.exists', (_: unknown, e: { path: string }) => ({ value: ['/repo/.git', `${MODULE}/openspec`].includes(e.path) }))
   on('fs.list', (_: unknown, e: { path: string }) => {
     lists.push(e.path)
-    const names = e.path === '/repo' ? ['.git', 'pay'] : e.path === MODULE ? ['openspec'] : []
+    const names = e.path === '/repo' ? ['.git', 'pay'] : e.path === MODULE ? ['openspec', 'sub'] : []
     return { value: names.map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })) }
   })
   on('fs.read', () => ({ deny: 'ENOENT' }))
@@ -27,11 +29,14 @@ const fakeRepo = (on: any) => {
   })
   on('command.register', () => ({ value: { command: 'spec-manager' } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_: unknown, e: { id: string }) => {
+    opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
   // A look at the module's files: its openspec/ listed. A search of the tree: /repo listed
   const looks = () => lists.filter(path => path === `${MODULE}/openspec`).length
   const searches = () => lists.filter(path => path === '/repo').length
-  return { lists, runs, clock, looks, searches }
+  return { lists, runs, opened, clock, looks, searches }
 }
 
 test('the files every 15 seconds, the tree every 5 minutes', () => {
@@ -97,3 +102,24 @@ test('a second /spec-manager does not add a poll beside the first', async ($, on
   await clock.settle()
   expect(looks() - before).toBe(1)
 })
+
+// Where the session's folder, or one above it up to the top, holds an openspec/: the pane
+// opens at the start and polls as after /spec-manager, without the command
+for (const [where, cwd, way] of [
+  ['in the module', MODULE, [MODULE]],
+  ['below the module', `${MODULE}/sub`, [`${MODULE}/sub`, MODULE]],
+] as const) {
+  test(`a session started ${where}: the way up stops at its openspec/, the pane opens and polls by itself`, async ($, on) => {
+    const { lists, runs, opened, clock, looks } = fakeRepo(on, cwd)
+    await $.session.start({ cwd, surface: 'desktop', isInteractive: true })
+    await clock.settle()
+    expect(lists.slice(0, way.length)).toEqual([...way])
+    expect(opened).toEqual(['spec-manager'])
+    expect(runs.some(([cmd, verb]) => cmd === 'openspec' && verb === 'list')).toBe(true)
+    // The poll armed: one more look at the module's files 15 seconds on
+    const first = looks()
+    await clock.advance(POLL_MS)
+    await clock.settle()
+    expect(looks()).toBe(first + 1)
+  })
+}
