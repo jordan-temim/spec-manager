@@ -1,17 +1,38 @@
+# spec-manager's checks, on every pull request and every push to main:
+#   1. validate and test · version bumped with the code · Secret scan
+#   2. Auto-merge if labelled: a pull request labelled "automerge" is merged once every
+#      required check is green, then the run of main that tags and releases is started
+#   3. tag and release, on main
+# Actions are pinned to a commit SHA (the tag in comment), updated by Dependabot; the
+# runner image is pinned too
 name: check
 
 on:
+  pull_request:
+    # labeled: putting the "automerge" label on a pull request runs the checks, which merge
+    # it if everything is green. closed: a merged or closed pull request cancels its run
+    # still in progress (same concurrency group), then does nothing
+    types: [opened, synchronize, reopened, labeled, closed]
   push:
     branches: [main]
-  pull_request:
+  # Started by the auto-merge: a merge made with the workflow's own token starts no push
+  # run, so the run of main that tags and releases is asked for by name
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push on the same branch cancels the run in progress (on main: a new merge cancels
+# the previous run of main; on a pull request: a new push, or its merge or closing)
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   plugin:
     name: validate and test
-    runs-on: ubuntu-latest
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +64,8 @@ jobs:
     # `claude plugin update` only picks up a release whose version moved: any
     # change to the code must come with a higher version in plugin.json
     name: version bumped with the code
-    runs-on: ubuntu-latest
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,13 +94,73 @@ jobs:
             exit 1
           fi
 
+  # secrets scans the whole git history with Gitleaks (CLI image: the official action needs
+  # a license for organisations)
+  secrets:
+    name: Secret scan
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner --exit-code 1
+
+  # automerge merges a pull request labelled "automerge" once this run's checks and every
+  # other required one (CodeQL's) are green. The label is read when the job runs, so a label
+  # added later runs the checks again (the labeled event). Nothing is checked out: no code
+  # of the pull request runs with the write token
+  automerge:
+    name: Auto-merge if labelled
+    needs: [plugin, version, secrets]
+    if: >-
+      success()
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.base.ref == 'main'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write   # to start the run of main that tags and releases
+    steps:
+      - name: Merge if labelled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          read -r draft labelled <<< "$(gh pr view "$PR_NUMBER" --json isDraft,labels \
+            --jq '[(.isDraft | tostring), ([.labels[].name] | index("automerge") != null | tostring)] | join(" ")')"
+          if [ "$labelled" != "true" ] || [ "$draft" = "true" ]; then
+            echo "Not merged: label automerge $labelled, draft $draft." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The required checks run elsewhere too (CodeQL): wait for them, a red one stops here
+          gh pr checks "$PR_NUMBER" --required --watch --fail-fast --interval 20
+          # --match-head-commit: refused if a commit was pushed after the one this run checked
+          gh pr merge "$PR_NUMBER" --merge --delete-branch --match-head-commit "$HEAD_SHA"
+          echo "Pull request #$PR_NUMBER merged." >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run check.yml --ref main
+          echo "Run of main started: tag and release." >> "$GITHUB_STEP_SUMMARY"
+
   tag:
     # A git tag and a GitHub release per released version, read from plugin.json;
-    # the release takes the title and body of the commit the tag points to
+    # the release takes the title and body of the commit the tag points to: with a merge,
+    # the pull request's title and description
     name: tag and release
-    if: github.event_name == 'push'
-    needs: [plugin, version]
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [plugin, version, secrets]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
