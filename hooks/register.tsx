@@ -5,7 +5,7 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { ALL, moduleName, partialMatches, resolveModule } from './model'
-import { PANE, POLL_MS, TITLE, handedOver, lastError, moveClock, openspecAppeared, refresh, select, sessionOf, sessions } from './load'
+import { PANE, POLL_MS, TITLE, baseOf, handedOver, hasOwnOpenspec, lastError, moveClock, openspecAppeared, parentOf, refresh, select, sessionOf, sessions } from './load'
 import type { Session } from './load'
 import { renderPane } from './pane'
 import type { HelpTab } from '../types'
@@ -41,6 +41,17 @@ async function arm($: EngineInterface, s: Session, first = true) {
   ]
 }
 
+// An openspec/ of its own in the session's folder or a folder above it, up to the repo top
+async function openspecHere($: EngineInterface) {
+  const cwd = await $.session.cwd()
+  const base = await baseOf($, cwd)
+  for (let dir = cwd; dir.length >= base.length && dir !== ''; dir = parentOf(dir)) {
+    if (await hasOwnOpenspec($, dir)) return true
+    if (dir === base) break
+  }
+  return false
+}
+
 export const register: Register = on => {
   // A session that ends hands its state to the one that goes on in this process
   // (/clear, a resume), or lets it go (an exit): nothing piles up
@@ -55,14 +66,24 @@ export const register: Register = on => {
 
   // Whatever fails here, next(e) is called: the engine would skip a failing hook anyway,
   // this keeps it from being one
-  // A session start only offers the command: nothing is listed, read or run in the
-  // repository until /spec-manager asks for it. A start that comes again in this process
-  // (an enable, a worker respawn) after /spec-manager was run picks the polling up again
+  // A session start opens the pane by itself only where OpenSpec is: an openspec/ in the
+  // session's folder or one above it, up to the repo top, told by listing those folders
+  // alone. Anywhere else nothing more is listed, read or run, and nothing is armed, until
+  // /spec-manager asks for it (a module deeper in the tree included). A start that comes
+  // again in this process (an enable, a worker respawn) once the pane was opened picks the
+  // polling up again
   on('session.start', async ($, e, next) => {
     try {
       await $.command.register({ name: 'spec-manager', description: 'Show the Spec Manager pane (OpenSpec changes)' })
       const s = await sessionOf($)
-      if (s.hasOpened) await arm($, s)
+      if (!s.hasOpened && (await openspecHere($))) {
+        s.hasOpened = true
+        // Refused (no surface to seat it yet): /spec-manager opens it
+        void $.ui.open({ id: PANE, title: TITLE }).catch(() => {
+          s.hasOpened = false
+        })
+        await arm($, s)
+      } else if (s.hasOpened) await arm($, s)
     } catch {
       // No pane for this session, nothing else held up
     }

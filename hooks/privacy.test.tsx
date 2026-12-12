@@ -81,11 +81,12 @@ test('a whole session reads OpenSpec files and runs openspec only, and nothing o
   const { seen, clock } = session(on)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   await clock.settle()
-  // Before /spec-manager, nothing of the repository: no folder listed, no file read,
-  // no openspec or git run, however long the session waits
+  // Its module deeper than the session's folder: before /spec-manager, only that folder
+  // listed (for an openspec/ of its own) and its .git tested; no file read, no openspec or
+  // git run, however long the session waits
   await clock.advance(10 * 60000)
   await clock.settle()
-  expect(seen).toEqual({ reads: [], lists: [], exists: [], runs: [], inits: [], conversation: [] })
+  expect(seen).toEqual({ reads: [], lists: [REPO], exists: [`${REPO}/.git`], runs: [], inits: [], conversation: [] })
   await $.command.run({ command: 'spec-manager', args: 'paiement', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })

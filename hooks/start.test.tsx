@@ -2,8 +2,9 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { DISCOVER_EVERY_MS, POLL_MS } from './load'
 
-// Nothing runs at session start: /spec-manager starts the pane and its polling, which
-// looks at the files every 15 seconds and searches the tree for modules every 5 minutes
+// A session start only looks for an openspec/ in its folder up to the top (none here, the
+// module is deeper): /spec-manager starts the pane and its polling, which looks at the
+// files every 15 seconds and searches the tree for modules every 5 minutes
 
 const MODULE = '/repo/pay'
 
@@ -38,12 +39,13 @@ test('the files every 15 seconds, the tree every 5 minutes', () => {
   expect(DISCOVER_EVERY_MS).toBe(300000)
 })
 
-test('a session start runs nothing, lists nothing, until /spec-manager', async ($, on) => {
+test('a session start with no openspec/ of its own up to the top runs nothing, lists only that, until /spec-manager', async ($, on) => {
   const { lists, runs, clock } = fakeRepo(on)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   await clock.advance(DISCOVER_EVERY_MS + POLL_MS)
   await clock.settle()
-  expect(lists).toEqual([])
+  // The module is deeper (pay/): the session's folder alone was looked at, once
+  expect(lists).toEqual(['/repo'])
   expect(runs).toEqual([])
 })
 
@@ -54,9 +56,11 @@ test('after /spec-manager, a look every 15 seconds and a search every 5 minutes'
   async ($, on) => {
   const { clock, looks, searches } = fakeRepo(on)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  // The start's own look at /repo for an openspec/ is no search of the tree
+  const atStart = searches()
   await $.command.run({ command: 'spec-manager', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
   await clock.settle()
-  const first = { looks: looks(), searches: searches() }
+  const first = { looks: looks(), searches: searches() - atStart }
   expect(first.searches).toBe(1)
 
   // Just before the poll: nothing looked at again
@@ -67,17 +71,17 @@ test('after /spec-manager, a look every 15 seconds and a search every 5 minutes'
   await clock.advance(1000)
   await clock.settle()
   expect(looks()).toBe(first.looks + 1)
-  expect(searches()).toBe(1)
+  expect(searches() - atStart).toBe(1)
 
   // Up to 5 minutes: a look at each poll, still no new search
   await clock.advance(DISCOVER_EVERY_MS - POLL_MS)
   await clock.settle()
   expect(looks()).toBe(first.looks + DISCOVER_EVERY_MS / POLL_MS)
-  expect(searches()).toBe(1)
+  expect(searches() - atStart).toBe(1)
   // The first poll past 5 minutes searches the tree again
   await clock.advance(POLL_MS)
   await clock.settle()
-  expect(searches()).toBe(2)
+  expect(searches() - atStart).toBe(2)
 })
 
 test('a second /spec-manager does not add a poll beside the first', async ($, on) => {
