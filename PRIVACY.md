@@ -4,7 +4,7 @@ Spec Manager runs on your machine. The plugin itself makes no network request an
 
 ## What it reads
 
-Nothing before you run `/spec-manager` in a session: a session start reads and runs nothing. From then on it stays inside the repository, following no symbolic link.
+At a session start, only the names in the session's folder and each folder above it, up to the repository top, to see whether one holds an `openspec/` folder. If one does, the pane opens and reads as below; if none does, nothing more is read or run until you run `/spec-manager`. From then on it stays inside the repository, following no symbolic link.
 
 - The files under each `openspec/` folder of the project you open in Claude Code: `tasks.md`, `proposal.md`, `design.md` and the change's specs: their headings and task lines, the first sentence of the proposal's Why, and the open questions listed in design.md, plus folder names and modification times.
 - No personal data: it runs no `git`, so it reads no name or email, neither yours nor your teammates'.

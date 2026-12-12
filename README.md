@@ -31,7 +31,7 @@ claude plugin install spec-manager@spec-manager --scope user
 
 or, inside a terminal Claude Code session, `/plugin install spec-manager --marketplace jordan-temim/spec-manager`. A plugin installed at user scope also loads in the desktop Code tab.
 
-Then run `/spec-manager` in a session: the pane opens, and only then does it look at the repository. A session start opens nothing and runs nothing. It needs Claude Code 2.1.309 or later and the `openspec` CLI (see [Requirements](#requirements)).
+Then start a session in a project with an `openspec/` folder, in the session's folder or a folder above it up to the repository top: the pane opens by itself. Elsewhere, a module deeper in the tree (`packages/x/openspec/`) included, the session start lists only those folders and then runs nothing; `/spec-manager` opens the pane and looks for the modules. It needs Claude Code 2.1.309 or later and the `openspec` CLI (see [Requirements](#requirements)).
 
 ## What it looks like
 

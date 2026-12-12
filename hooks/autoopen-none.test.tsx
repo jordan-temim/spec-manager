@@ -2,8 +2,8 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { DISCOVER_EVERY_MS, POLL_MS } from './load'
 
-// The pane opens, and the repository is read, only once /spec-manager is run; from then
-// on the polls find an openspec/ made later.
+// Without openspec/, a session start opens no pane and arms nothing: /spec-manager does,
+// and from then on the polls find an openspec/ made later.
 // `dirs` is read at each call, so a test can add an openspec/ mid-session; every
 // listing is recorded in `listed`
 // `cwd` answers the session's folder, `{ deny }` when a test needs it unreadable
@@ -37,18 +37,28 @@ const session = (on: any, dirs: Record<string, string[]>, opened: string[], list
 const start = ($: any) => $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
 const open = ($: any) => $.command.run({ command: 'spec-manager', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
 
-test('no pane and no look at session start in a repository without openspec/', async ($, on) => {
+test('no pane at session start in a repository without openspec/: its top listed once, nothing armed',
+  // Past a search and a poll of the clock: quick while nothing is armed, given room if it were
+  { timeoutMs: 20000 },
+  async ($, on) => {
   const opened: string[] = []
   const listed: string[] = []
   const clock = session(on, { '/repo': ['.git', 'src'] }, opened, listed)
   await start($)
   await clock.settle()
-  expect(listed).toEqual([])
+  // The session's folder, the top here, looked at for an openspec/; and then nothing more,
+  // past the first search of the tree and a poll
+  await clock.advance(DISCOVER_EVERY_MS + POLL_MS)
+  await clock.settle()
+  expect(listed).toEqual(['/repo'])
   expect(opened).toEqual([])
-  // /spec-manager opens it, to say there is nothing to show
+  // /spec-manager opens it, to say there is nothing to show: it searches the tree itself,
+  // the top listed again, and below it
+  const before = listed.length
   await open($)
   await clock.settle()
-  expect(listed).toContain('/repo')
+  expect(listed.slice(before)).toContain('/repo')
+  expect(listed.slice(before)).toContain('/repo/src')
   expect(opened).toEqual(['spec-manager'])
 })
 
