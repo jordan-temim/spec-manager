@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { turnSvg } from './svg'
 
 // What the pane says under a change, by the state of its files
 const MODULE = '/repo/packages/paiement'
@@ -97,11 +98,26 @@ test("the reader's plan to review waits on the reader, with what to type", async
   await withPane($, async ui => {
     expect(await ui.find({ type: 'Text', text: /Waiting on you/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /\/openspec-apply-change/ })).toBeDefined()
-    // The logo, the pane's first picture, plays it: the dot runs to the blue alone
+    // The logo stays still; the tag says it, a loader turning round the blue one alone
     const logo = ((await ui.find({ type: 'Svg' })) as any)?.props?.source as string
     expect(logo).toContain('>spec</tspan>')
-    expect(logo).toContain('class="smyou"')
-    expect(logo).not.toContain('class="smai"')
+    expect(logo).not.toContain('<style>')
+    // Every picture in the pane, walked down from its outermost box
+    const pictures: any[] = []
+    const walk = (node: any) => {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) return node.forEach(walk)
+      if (node.type === 'Svg') pictures.push(node)
+      walk(node.children ?? node.props?.children)
+    }
+    walk(await ui.find({ type: 'Box' }))
+    const tags = pictures.filter(p => /^(YOU|AI)$/.test(p.props.alt))
+    expect(tags.length).toBeGreaterThan(0)
+    for (const tag of tags) {
+      expect(tag.props.alt).toBe('YOU')
+      expect(tag.props.source).toBe(turnSvg('you'))
+      expect(tag.props.isInteractive).toBe(true)
+    }
   })
 })
 

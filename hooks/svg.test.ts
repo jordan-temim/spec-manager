@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAR_H, BAR_W, BLUE, BRAND_S, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, barSvg, brandPhase, brandSvg, dotsSvg, dotsWidth, stepperSvg } from './svg'
+import { BAR_H, BAR_W, BLUE, BRAND_SVG, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, TURN_H, TURN_S, TURN_W, barSvg, dotsSvg, dotsWidth, stepperSvg, turnSvg } from './svg'
 
 describe('card dots', () => {
   const dots = (svg: string) => (svg.match(/<rect /g) ?? []).length
@@ -91,44 +91,37 @@ describe('stepper', () => {
 })
 
 describe('logo', () => {
-  // The circle a class marks: the step that bumps
-  const bumped = (svg: string, name: string) => new RegExp(`<circle class="${name}"[^>]*(fill|stroke)="([^"]+)"`).exec(svg)?.[2]
-  test('at rest, nothing waiting: no dot, no bump, nothing that moves', () => {
-    const svg = brandSvg()
-    expect(svg).not.toContain('<style>')
-    expect(svg).not.toContain('class=')
+  test('still: nothing in it moves', () => {
+    expect(BRAND_SVG).toContain('>spec</tspan>')
+    expect(BRAND_SVG).not.toContain('<style>')
+    expect(BRAND_SVG).not.toContain('class=')
   })
-  test("the AI's move: the dot runs to the terracotta, which bumps; the blue stays still", () => {
-    const svg = brandSvg('ai')
-    expect(bumped(svg, 'smai')).toBe(CLAY)
-    expect(svg).not.toContain('class="smyou"')
-    expect(svg).toContain('<circle class="smrun" cx="5"')
+})
+
+describe('YOU and AI tags', () => {
+  const arc = (svg: string) => /<rect class="spin"[^>]*>/.exec(svg)?.[0] ?? ''
+  test('the word in white on the actor colour, the loader in the same colour', () => {
+    for (const [turn, color, word] of [['ai', CLAY, 'AI'], ['you', BLUE, 'YOU']] as const) {
+      const svg = turnSvg(turn)
+      expect(svg).toContain(`width="${TURN_W[turn]}" height="${TURN_H}"`)
+      expect(svg).toContain(`fill="#ffffff">${word}</text>`)
+      expect(svg).toContain(`rx="3" fill="${color}"/>`)
+      expect(arc(svg)).toContain(`stroke="${color}"`)
+    }
   })
-  test('your move: the dot runs to the blue, which bumps; the terracotta stays still', () => {
-    const svg = brandSvg('you')
-    expect(bumped(svg, 'smyou')).toBe(BLUE)
-    expect(svg).not.toContain('class="smai"')
+  test('the arc turns clockwise, a second a turn, round a faint track', () => {
+    const svg = turnSvg('ai')
+    // A rect outline runs clockwise from its top left: a falling offset pulls the dash along it
+    expect(svg).toContain('@keyframes spin{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}')
+    expect(svg).toContain(`.spin{animation:spin ${TURN_S}s linear infinite}`)
+    expect(arc(svg)).toContain('pathLength="100" stroke-dasharray="25 75"')
+    expect(svg).toMatch(/<rect x="1" y="1"[^>]*stroke-opacity="0.25"\/>/)
   })
-  test('both: the terracotta bumps first, then the blue', () => {
-    const svg = brandSvg('both')
-    const start = (name: string) => Number(new RegExp(`@keyframes ${name}\\{0%,(\\d+)%`).exec(svg)?.[1])
-    expect(bumped(svg, 'smai')).toBe(CLAY)
-    expect(bumped(svg, 'smyou')).toBe(BLUE)
-    expect(start('smai')).toBeLessThan(start('smyou'))
+  test('one source per side, whatever the time: the frame drawing it is never made anew', () => {
+    expect(turnSvg('you')).toBe(turnSvg('you'))
+    expect(turnSvg('you')).not.toContain('animation-delay')
   })
-  test('drawn anew each second, the loop goes on where it was instead of starting over', () => {
-    // Every moving part starts as far back into the loop as the clock is into it
-    const delays = (svg: string) => svg.match(/animation-delay:-([\d.]+)s/g) ?? []
-    expect(delays(brandSvg('both', 2_000))).toEqual(Array(3).fill('animation-delay:-2.00s'))
-    expect(delays(brandSvg('ai', 1_000))).toEqual(Array(2).fill('animation-delay:-1.00s'))
-    // One second later, one second further; past a whole loop, back near its start
-    expect((brandPhase(3_000) - brandPhase(2_000)).toFixed(2)).toBe("1.00")
-    expect(brandPhase(BRAND_S * 1000 + 250).toFixed(2)).toBe("0.25")
-    // Without a clock, from the start; at rest, nothing to start anywhere
-    expect(delays(brandSvg('both'))).toEqual([])
-    expect(brandSvg(undefined, 2_000)).not.toContain('animation')
-  })
-  test('under reduced motion the dot is hidden and no step bumps', () => {
-    expect(brandSvg('both')).toContain('@media (prefers-reduced-motion: reduce){.smrun{display:none}.smai,.smyou{animation:none}}')
+  test('under reduced motion the arc is hidden, the track stays', () => {
+    expect(turnSvg('you')).toContain('@media (prefers-reduced-motion: reduce){.spin{display:none}}')
   })
 })

@@ -113,7 +113,9 @@ Each colour means one thing everywhere in the pane, on light and dark themes ali
 | Outlined pale grey | to come | upcoming steps |
 | See-through grey `#88878010` | a block | behind frames and module cards, on the desktop |
 
-The logo tells the same story: a step done in grey, one the AI took in terracotta, the one waiting on you in blue, then *spec* in the spec's green. On the desktop it also plays whose move the changes shown wait on: a white dot runs the thread to the terracotta step, which bumps, when the AI has a move; to the blue one when you have; to one then the other when both do (the overview counts every module's changes). It stays still when nothing waits, and under reduced motion.
+The logo tells the same story: a step done in grey, one the AI took in terracotta, the one waiting on you in blue, then *spec* in the spec's green.
+
+On the desktop a loader turns clockwise round each `YOU` and `AI` tag, in the tag's colour: the move waits on that side. Under reduced motion it stays still.
 
 Only the current step is coloured, and a slow light band sweeps across it (off when the system asks for reduced motion).
 
@@ -121,7 +123,7 @@ Only the current step is coloured, and a slow light band sweeps across it (off w
 
 - Claude Code 2.1.309 or later: the hooks module is split in several files, which older versions do not follow. On an older version, `claude plugin list` shows the plugin as `failed to load` (before 2.1.293, `Hook load failed: … "hooks" … expected record`; up to 2.1.308, `$ is followed only into a function declared in this same file`): run `claude update`.
 - The `openspec` CLI on the `PATH` of the process running Claude Code (the pane runs `openspec list` and `openspec status --json`).
-  The pane names OpenSpec's skills, the commands `openspec init` installs (`/openspec-propose`, `/openspec-apply-change`…), the only ones OpenSpec 2 installs. A project set up with OpenSpec 1 has them too, next to the older `/opsx:propose`, `/opsx:apply`…, which do the same.
+  The pane names OpenSpec's skills, the commands `openspec init` installs (`/openspec-propose`, `/openspec-apply-change`…), the only ones OpenSpec 2 installs. A project set up with OpenSpec 1 has them too, next to the older `/opsx:propose`, `/opsx:apply`…, which do the same. OpenSpec also installs `/openspec`, a starting point that says where the changes stand and which step comes next; the pane leaves it out of its help, which follows the cycle step by step.
   Installed with a Node version manager (mise, nvm…)? It sets the `PATH` in your interactive shell only, which the desktop app does not load: the pane then says `openspec` was not found. A small wrapper in `~/.local/bin/openspec` (a folder Claude Code's own install puts on the `PATH`) fixes that.
 
   With [mise](https://mise.jdx.dev), once OpenSpec is a mise tool (`"npm:@fission-ai/openspec" = "latest"` under `[tools]` in `~/.config/mise/config.toml`, then `mise install`):
@@ -200,7 +202,7 @@ The same, as a privacy policy: [Privacy](PRIVACY.md).
 - Stays inside the repository: it follows no symbolic link, neither when looking for modules nor when fingerprinting or reading their files. A module whose `openspec/` or `openspec/changes/` is a symbolic link is neither run nor read, and a change folder that is one is shown from `openspec list` alone. The only files it reads are a change's `proposal.md`, `design.md`, `tasks.md` and `specs/<capability>/spec.md`, found as plain files in the change's own folder: the paths `openspec status` answers are never read.
 - The selected module is read in full (`openspec list`, `status`, `list --specs`, `list --archived`); the others light (`list`, `status`), enough for their cards.
 - Reads `tasks.md`, `proposal.md`, `design.md` and the change's specs by their structure: headings (`## 1. Section`, `### D1.`, `### Requirement:`, `#### Scenario:`), task lines (`- [ ]`), the first sentence under `## Why`, and the bullets under `## Open Questions`.
-- Bars, steppers and dots are SVG on the desktop (exact pixel widths, a light band animated on the current step); the terminal gets a text fallback.
+- Bars, steppers and dots are SVG on the desktop (exact pixel widths, a light band animated on the current step), and so are the `YOU` / `AI` tags with their loader; the terminal gets a text fallback.
 
 ## Development
 
