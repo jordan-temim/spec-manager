@@ -125,9 +125,10 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   // The same tag on each change and, counted, on the headings. On the desktop a loader
   // turns round it: the move waits on that side. A drawn frame, so the tag keeps its
   // exact size; the terminal keeps the word in reverse video
-  const turnTag = (turn: Turn) =>
+  // `seed`: what the tag stands for (a change's name), so each tag's loader keeps its own pace
+  const turnTag = (turn: Turn, seed: string) =>
     Svg ? (
-      <Svg source={turnSvg(turn)} alt={turn === 'you' ? 'YOU' : 'AI'} width={TURN_W[turn]} height={TURN_H} isInteractive />
+      <Svg source={turnSvg(turn, seed)} alt={turn === 'you' ? 'YOU' : 'AI'} width={TURN_W[turn]} height={TURN_H} isInteractive />
     ) : (
       <Text bold inverse color={turnColor(turn)}>
         {turn === 'you' ? ' YOU ' : ' AI '}
@@ -193,8 +194,8 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       marks: (
         <Box flexDirection="column" gap={air(1)}>
           <Box flexDirection="column">
-            {mark('you', turnTag('you'), 'Your move, on a change of yours')}
-            {mark('ai', turnTag('ai'), "The AI's move")}
+            {mark('you', turnTag('you', 'help'), 'Your move, on a change of yours')}
+            {mark('ai', turnTag('ai', 'help'), "The AI's move")}
           </Box>
           <Box flexDirection="column">
             {mark('task', <Text color={CLAY}>◦</Text>, 'A task to do: the AI builds them all')}
@@ -287,7 +288,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       {badge}
     </Box>
   )
-  const tagOf = (change: Change) => turnTag(change.turn)
+  const tagOf = (change: Change) => turnTag(change.turn, change.name)
   const turnSummary = (list: Change[]) => {
     const yours = list.filter(c => c.turn === 'you').length
     return turnCounts(yours, list.length - yours)
@@ -298,10 +299,10 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
     return (
       <Box flexDirection="row" alignItems="center" flexShrink={0}>
         {yours > 0 && <Text>{yours} </Text>}
-        {yours > 0 && turnTag('you')}
+        {yours > 0 && turnTag('you', 'count')}
         {yours > 0 && ais > 0 && <Text>{'  '}</Text>}
         {ais > 0 && <Text>{ais} </Text>}
-        {ais > 0 && turnTag('ai')}
+        {ais > 0 && turnTag('ai', 'count')}
       </Box>
     )
   }
@@ -672,7 +673,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
           )}
         </Box>
         <Box flexShrink={0} width={TAG_COLUMN} marginLeft={1} overflow="hidden">
-          {turnTag(line.turn)}
+          {turnTag(line.turn, line.name)}
         </Box>
       </Box>
     )

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAR_H, BAR_W, BLUE, BRAND_SVG, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, TURN_H, TURN_S, TURN_W, barSvg, dotsSvg, dotsWidth, stepperSvg, turnSvg } from './svg'
+import { BAR_H, BAR_W, BLUE, BRAND_SVG, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, TURN_H, TURN_LINES, TURN_W, barSvg, dotsSvg, dotsWidth, stepperSvg, turnKeyframes, turnLines, turnSvg } from './svg'
 
 describe('card dots', () => {
   const dots = (svg: string) => (svg.match(/<rect /g) ?? []).length
@@ -99,7 +99,7 @@ describe('logo', () => {
 })
 
 describe('YOU and AI tags', () => {
-  const arc = (svg: string) => /<rect class="spin"[^>]*>/.exec(svg)?.[0] ?? ''
+  const arc = (svg: string) => /<rect class="spin [^"]+"[^>]*>/.exec(svg)?.[0] ?? ''
   test('the word in white on the actor colour, the loader in the same colour', () => {
     for (const [turn, color, word] of [['ai', CLAY, 'AI'], ['you', BLUE, 'YOU']] as const) {
       const svg = turnSvg(turn)
@@ -109,19 +109,54 @@ describe('YOU and AI tags', () => {
       expect(arc(svg)).toContain(`stroke="${color}"`)
     }
   })
-  test('the outline draws itself clockwise, then is wiped from its tail the same way, round a faint track', () => {
-    const svg = turnSvg('ai')
-    // A rect outline runs clockwise from its top left: one dash as long as it, then a gap
-    // as long; a falling offset brings the dash in from the start and out past the end
-    expect(arc(svg)).toContain('pathLength="100" stroke-dasharray="100 100"')
-    expect(svg).toContain('@keyframes spin{0%{stroke-dashoffset:100}50%{stroke-dashoffset:0}100%{stroke-dashoffset:-100}}')
-    expect(svg).toContain(`.spin{animation:spin ${TURN_S}s ease-in-out infinite}`)
-    expect(TURN_S).toBe(6)
+  test('a line draws itself clockwise; its tail sets off before the loop closes and wipes it where they meet', () => {
+    for (const { ahead, on } of turnLines('add-refunds')) {
+      expect(ahead).toBeGreaterThanOrEqual(55)
+      expect(ahead).toBeLessThanOrEqual(90)
+      expect(on).toBeGreaterThan(0)
+    }
+    const { steps } = turnKeyframes('add-refunds')
+    expect(steps.length).toBe(TURN_LINES * 2 + 1)
+    steps.forEach((step, i) => {
+      // Never the whole outline, never a tail past its head
+      expect(step.length).toBeGreaterThanOrEqual(0)
+      expect(step.length).toBeLessThan(100)
+      if (i === 0) return
+      const before = steps[i - 1]!
+      // Clockwise only: the head and the tail go forward, in time
+      expect(step.at).toBeGreaterThan(before.at)
+      expect(step.tail).toBeGreaterThanOrEqual(before.tail)
+      expect(step.tail + step.length).toBeGreaterThanOrEqual(before.tail + before.length)
+    })
+    // Each line starts where the last ended, nothing showing: the loop restarts unseen
+    expect(steps.filter((_, i) => i % 2 === 0).every(step => step.length === 0)).toBe(true)
+    // The start creeps round: no two lines start at the same place on the outline
+    const starts = steps.filter((_, i) => i % 2 === 0).slice(0, TURN_LINES).map(step => step.tail % 100)
+    expect(new Set(starts).size).toBe(TURN_LINES)
+  })
+  test('drawn in the outline: a dash and the rest of the outline as a gap, pulled clockwise', () => {
+    const svg = turnSvg('ai', 'add-refunds')
+    expect(arc(svg)).toContain('pathLength="100" stroke-dasharray="0 100"')
+    const { seconds, steps, from } = turnKeyframes('ai:add-refunds')
+    const second = steps[1]!
+    expect(svg).toContain(`${((second.at / seconds) * 100).toFixed(2)}%{stroke-dashoffset:0;stroke-dasharray:${second.length} ${100 - second.length}}`)
+    const name = /class="spin (t[0-9a-z]+)"/.exec(svg)?.[1]
+    expect(svg).toContain(`@keyframes ${name}{0.00%{`)
+    expect(svg).toContain(`.${name}{animation:${name} ${seconds.toFixed(2)}s ease-in-out infinite;animation-delay:-${from.toFixed(2)}s}`)
     expect(svg).toMatch(/<rect x="1" y="1"[^>]*stroke-opacity="0.25"\/>/)
   })
-  test('one source per side, whatever the time: the frame drawing it is never made anew', () => {
-    expect(turnSvg('you')).toBe(turnSvg('you'))
-    expect(turnSvg('you')).not.toContain('animation-delay')
+  test("each change its own pace, kept from one drawing to the next", () => {
+    // The same change, the same source: the frame drawing it is never made anew
+    expect(turnSvg('you', 'add-refunds')).toBe(turnSvg('you', 'add-refunds'))
+    // Two changes, two paces
+    expect(turnLines('you:add-refunds')).not.toEqual(turnLines('you:add-payouts'))
+    expect(turnSvg('you', 'add-refunds')).not.toBe(turnSvg('you', 'add-payouts'))
+    // Opened together, they start at different places in their loops
+    expect(turnKeyframes('you:add-refunds').from).not.toBe(turnKeyframes('you:add-payouts').from)
+    expect(turnKeyframes('you:add-refunds').from).toBeLessThan(turnKeyframes('you:add-refunds').seconds)
+    // Each under its own name: drawn into one page, they would share their keyframes
+    const name = (svg: string) => /class="spin (t[0-9a-z]+)"/.exec(svg)?.[1]
+    expect(name(turnSvg('you', 'add-refunds'))).not.toBe(name(turnSvg('you', 'add-payouts')))
   })
   test('under reduced motion the arc is hidden, the track stays', () => {
     expect(turnSvg('you')).toContain('@media (prefers-reduced-motion: reduce){.spin{display:none}}')

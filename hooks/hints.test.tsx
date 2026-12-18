@@ -1,5 +1,4 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { turnSvg } from './svg'
 
 // What the pane says under a change, by the state of its files
 const MODULE = '/repo/packages/paiement'
@@ -115,7 +114,8 @@ test("the reader's plan to review waits on the reader, with what to type", async
     expect(tags.length).toBeGreaterThan(0)
     for (const tag of tags) {
       expect(tag.props.alt).toBe('YOU')
-      expect(tag.props.source).toBe(turnSvg('you'))
+      expect(tag.props.source).toContain('class="spin t')
+      expect(tag.props.source).toContain('fill="#ffffff">YOU</text>')
       expect(tag.props.isInteractive).toBe(true)
     }
   })

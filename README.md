@@ -115,7 +115,7 @@ Each colour means one thing everywhere in the pane, on light and dark themes ali
 
 The logo tells the same story: a step done in grey, one the AI took in terracotta, the one waiting on you in blue, then *spec* in the spec's green.
 
-On the desktop a loader runs round each `YOU` and `AI` tag, in the tag's colour: the outline draws itself clockwise, then is wiped from its tail the same way, and starts again. The move waits on that side. Under reduced motion it stays still.
+On the desktop a loader runs clockwise round each `YOU` and `AI` tag, in the tag's colour: a line draws itself, its tail sets off after it before the loop closes and wipes it where they meet, and the next line starts there, so the start creeps round. Each change has its own pace. The move waits on that side. Under reduced motion it stays still.
 
 Only the current step is coloured, and a slow light band sweeps across it (off when the system asks for reduced motion).
 
