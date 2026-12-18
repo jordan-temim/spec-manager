@@ -109,11 +109,12 @@ describe('YOU and AI tags', () => {
       expect(arc(svg)).toContain(`stroke="${color}"`)
     }
   })
-  test('the arc turns clockwise, a second a turn, round a faint track', () => {
+  test('the arc turns clockwise, slowly, round a faint track', () => {
     const svg = turnSvg('ai')
     // A rect outline runs clockwise from its top left: a falling offset pulls the dash along it
     expect(svg).toContain('@keyframes spin{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}')
     expect(svg).toContain(`.spin{animation:spin ${TURN_S}s linear infinite}`)
+    expect(TURN_S).toBeGreaterThanOrEqual(2.5)
     expect(arc(svg)).toContain('pathLength="100" stroke-dasharray="25 75"')
     expect(svg).toMatch(/<rect x="1" y="1"[^>]*stroke-opacity="0.25"\/>/)
   })
