@@ -109,13 +109,14 @@ describe('YOU and AI tags', () => {
       expect(arc(svg)).toContain(`stroke="${color}"`)
     }
   })
-  test('the arc turns clockwise, slowly, round a faint track', () => {
+  test('the outline draws itself clockwise, then is wiped from its tail the same way, round a faint track', () => {
     const svg = turnSvg('ai')
-    // A rect outline runs clockwise from its top left: a falling offset pulls the dash along it
-    expect(svg).toContain('@keyframes spin{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}')
-    expect(svg).toContain(`.spin{animation:spin ${TURN_S}s linear infinite}`)
-    expect(TURN_S).toBeGreaterThanOrEqual(2.5)
-    expect(arc(svg)).toContain('pathLength="100" stroke-dasharray="25 75"')
+    // A rect outline runs clockwise from its top left: one dash as long as it, then a gap
+    // as long; a falling offset brings the dash in from the start and out past the end
+    expect(arc(svg)).toContain('pathLength="100" stroke-dasharray="100 100"')
+    expect(svg).toContain('@keyframes spin{0%{stroke-dashoffset:100}50%{stroke-dashoffset:0}100%{stroke-dashoffset:-100}}')
+    expect(svg).toContain(`.spin{animation:spin ${TURN_S}s ease-in-out infinite}`)
+    expect(TURN_S).toBe(6)
     expect(svg).toMatch(/<rect x="1" y="1"[^>]*stroke-opacity="0.25"\/>/)
   })
   test('one source per side, whatever the time: the frame drawing it is never made anew', () => {

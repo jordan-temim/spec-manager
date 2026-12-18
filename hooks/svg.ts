@@ -57,8 +57,9 @@ export const BRAND_SVG =
   `<tspan font-weight="800" fill="${GREEN}">spec</tspan><tspan dx="5" font-weight="500" fill="${MUTED}">manager</tspan></text></svg>`
 
 // The YOU and AI tags on the desktop: the word in white on the actor's colour, and
-// round it a loader turning clockwise, a short arc running along a faint track of the
-// same colour, slowly: a turn every six seconds. The source never changes, so the
+// round it a loader on a faint track of the same colour: the outline draws itself all
+// the way round, clockwise, then its tail goes after its head and wipes it out the same
+// way, and it starts again; six seconds the whole. The source never changes, so the
 // frame it is drawn in keeps playing from one drawing of the pane to the next. Still
 // under reduced motion: the track alone
 export const TURN_H = 22
@@ -71,13 +72,14 @@ export const turnSvg = (turn: Turn) => {
   const ring = `x="1" y="1" width="${w - 2}" height="${TURN_H - 2}" rx="5" fill="none" stroke="${color}" stroke-width="1.5"`
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${TURN_H}" viewBox="0 0 ${w} ${TURN_H}">` +
-    // A rect's outline starts at its top left and runs clockwise: the dash pulled
-    // forward along it turns clockwise
-    `<style>@keyframes spin{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}` +
-    `.spin{animation:spin ${TURN_S}s linear infinite}` +
+    // A rect's outline starts at its top left and runs clockwise. One dash as long as the
+    // outline, then a gap as long: pulled forward, the dash comes in from the start
+    // (drawn), covers it all, then leaves past the end (wiped from the tail)
+    `<style>@keyframes spin{0%{stroke-dashoffset:100}50%{stroke-dashoffset:0}100%{stroke-dashoffset:-100}}` +
+    `.spin{animation:spin ${TURN_S}s ease-in-out infinite}` +
     `@media (prefers-reduced-motion: reduce){.spin{display:none}}</style>` +
     `<rect ${ring} stroke-opacity="0.25"/>` +
-    `<rect class="spin" ${ring} pathLength="100" stroke-dasharray="25 75" stroke-linecap="round"/>` +
+    `<rect class="spin" ${ring} pathLength="100" stroke-dasharray="100 100"/>` +
     `<rect x="${TURN_PAD}" y="${TURN_PAD}" width="${w - 2 * TURN_PAD}" height="${TURN_H - 2 * TURN_PAD}" rx="3" fill="${color}"/>` +
     `<text x="${w / 2}" y="${TURN_H / 2}" text-anchor="middle" dominant-baseline="central" font-family="${BRAND_SANS}" ` +
     `font-size="11" font-weight="700" fill="#ffffff">${turn === 'you' ? 'YOU' : 'AI'}</text></svg>`
