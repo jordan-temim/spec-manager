@@ -58,13 +58,13 @@ export const BRAND_SVG =
 
 // The YOU and AI tags on the desktop: the word in white on the actor's colour, and
 // round it a loader turning clockwise, a short arc running along a faint track of the
-// same colour, slowly: a turn every three seconds. The source never changes, so the
+// same colour, slowly: a turn every six seconds. The source never changes, so the
 // frame it is drawn in keeps playing from one drawing of the pane to the next. Still
 // under reduced motion: the track alone
 export const TURN_H = 22
 const TURN_PAD = 3
 export const TURN_W: Record<Turn, number> = { ai: 32, you: 42 }
-export const TURN_S = 3
+export const TURN_S = 6
 export const turnSvg = (turn: Turn) => {
   const w = TURN_W[turn]
   const color = turnColor(turn)
