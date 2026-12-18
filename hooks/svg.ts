@@ -57,21 +57,23 @@ export const BRAND_SVG =
   `<tspan font-weight="800" fill="${GREEN}">spec</tspan><tspan dx="5" font-weight="500" fill="${MUTED}">manager</tspan></text></svg>`
 
 // The YOU and AI tags on the desktop: the word in white on the actor's colour, and
-// round it a loader on a faint track of the same colour, running clockwise. A line
-// draws itself from where the last one ended; before it closes the loop its tail sets
-// off after it, faster, and wipes it out where they meet; the next starts there. So the
-// start creeps round the tag, a little further each time. How far the head gets before
-// the tail sets off, and how far it goes on, are drawn from a seed: the tag's change,
-// so two tags never move together, nor start their loop at the same place, and each
-// keeps its own source from one drawing of the pane to the next, the frame it is drawn
-// in playing on. Still under reduced motion: the track alone
+// round it a loader on a faint track of the same colour, running clockwise. Its head
+// never stops: it goes round at one steady pace. Behind it the tail waits, so a line
+// draws itself; before it closes the loop the tail sets off, gathering speed, and
+// catches the head, wiping the line out; the head goes on and draws the next one from
+// there. So the start creeps round the tag. How far the head gets before the tail sets
+// off, and how far it goes on, are drawn from a seed: the tag's change, so two tags
+// never move together, nor start their loop at the same place, and each keeps its own
+// source from one drawing of the pane to the next, the frame it is drawn in playing
+// on. Still under reduced motion: the track alone
 export const TURN_H = 22
 const TURN_PAD = 3
 export const TURN_W: Record<Turn, number> = { ai: 32, you: 42 }
-// Lines in one loop of the animation, and the pace: seconds per outline drawn, and the chase
+// Lines in one loop of the animation; the head's pace, in hundredths of the outline a
+// second (a turn in four seconds); points drawn along each chase
 export const TURN_LINES = 7
-const DRAW_S = 4
-const CHASE_S = 2.4
+export const TURN_PACE = 25
+const CHASE_POINTS = 8
 // A string to a number, then numbers from it (mulberry32): the same seed, the same lines
 const seedOf = (text: string) => {
   let h = 2166136261
@@ -85,29 +87,42 @@ const randomFrom = (seed: number) => () => {
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
+const hundredths = (n: number) => Math.round(n * 100) / 100
 // Each line, in hundredths of the outline: how far the head goes before the tail sets
-// off (55 to 90: never the whole loop), then how much further while the tail catches up
+// off (55 to 90: never the whole loop), then how much further while the tail catches
+// up (about 25 to 45). The head goes round a whole number of times in the loop, so the
+// loop starts over where it ended
 export const turnLines = (seed: string) => {
   const random = randomFrom(seedOf(seed))
-  return Array.from({ length: TURN_LINES }, () => ({ ahead: 55 + Math.round(random() * 35), on: 8 + Math.round(random() * 14) }))
+  const lines = Array.from({ length: TURN_LINES }, () => ({ ahead: 55 + Math.round(random() * 35), on: 25 + Math.round(random() * 20) }))
+  const travel = lines.reduce((sum, { ahead, on }) => sum + ahead + on, 0)
+  const short = (100 - (travel % 100)) % 100
+  // Shared out in whole hundredths, so the turns come out exact
+  return lines.map((line, i) => ({ ...line, on: line.on + Math.floor(short / TURN_LINES) + (i < short % TURN_LINES ? 1 : 0) }))
 }
-// Where the tail stands (the offset, pulled back) and how long the line is, over time.
-// The pattern repeats every outline (a dash, then the rest of the outline as a gap), so
-// a line that crosses the start of the outline shows on both sides of it
+// Where the tail stands (the offset, pulled back) and how long the line is, over time,
+// played in straight lines from one point to the next: the head at one pace, the tail
+// still while the line draws, then speeding up (as the square of the time) until it
+// meets the head. The pattern repeats every outline (a dash, then the rest of the
+// outline as a gap), so a line that crosses the start of the outline shows on both sides
 export const turnKeyframes = (seed: string) => {
   const random = randomFrom(seedOf(seed) ^ 0x9e3779b9)
-  const lines = turnLines(seed)
-  const steps: { at: number; tail: number; length: number }[] = []
+  const steps: { at: number; tail: number; length: number }[] = [{ at: 0, tail: 0, length: 0 }]
   let at = 0
   let tail = 0
-  for (const { ahead, on } of lines) {
-    steps.push({ at, tail, length: 0 })
-    at += (ahead / 100) * DRAW_S
+  for (const { ahead, on } of turnLines(seed)) {
+    at += ahead / TURN_PACE
     steps.push({ at, tail, length: ahead })
-    at += CHASE_S
-    tail += ahead + on
+    const chase = on / TURN_PACE
+    for (let i = 1; i <= CHASE_POINTS; i++) {
+      const s = i / CHASE_POINTS
+      const head = tail + ahead + on * s
+      const behind = tail + (ahead + on) * s * s
+      steps.push({ at: at + chase * s, tail: hundredths(behind), length: hundredths(head - behind) })
+    }
+    at += chase
+    tail = hundredths(tail + ahead + on)
   }
-  steps.push({ at, tail, length: 0 })
   // Where in its loop the tag starts, from the same seed: opened together, tags do not
   // start together
   return { seconds: at, steps, from: random() * at }
@@ -120,15 +135,15 @@ export const turnSvg = (turn: Turn, seed = '') => {
   // Named after the seed: pictures drawn into one page share their keyframes and classes
   const name = `t${seedOf(`${turn}:${seed}`).toString(36)}`
   const frames = steps
-    .map(({ at, tail, length }) => `${((at / seconds) * 100).toFixed(2)}%{stroke-dashoffset:${-tail};stroke-dasharray:${length} ${100 - length}}`)
+    .map(({ at, tail, length }) => `${((at / seconds) * 100).toFixed(3)}%{stroke-dashoffset:${hundredths(-tail)};stroke-dasharray:${length} ${hundredths(100 - length)}}`)
     .join('')
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${TURN_H}" viewBox="0 0 ${w} ${TURN_H}">` +
     // A rect's outline starts at its top left and runs clockwise: a falling offset pulls
-    // the line along it clockwise. Between two lines nothing shows, so the loop starting
-    // over from the top left is not seen
+    // the line along it clockwise. The loop ends where it started, a whole number of
+    // turns on, so it starts over unseen
     `<style>@keyframes ${name}{${frames}}` +
-    `.${name}{animation:${name} ${seconds.toFixed(2)}s ease-in-out infinite;animation-delay:-${from.toFixed(2)}s}` +
+    `.${name}{animation:${name} ${seconds.toFixed(2)}s linear infinite;animation-delay:-${from.toFixed(2)}s}` +
     `@media (prefers-reduced-motion: reduce){.spin{display:none}}</style>` +
     `<rect ${ring} stroke-opacity="0.25"/>` +
     `<rect class="spin ${name}" ${ring} pathLength="100" stroke-dasharray="0 100"/>` +
@@ -215,7 +230,7 @@ export const stepperSvg = (list: { name: string; state: StepState; isSkipped?: b
       shine +=
         // Names keyed by position: keyframes are global to a document holding several steppers
         `<style>@keyframes sweep${i}{0%{transform:translateX(${from}px)}70%,100%{transform:translateX(${to}px)}}` +
-        `.shine${i}{animation:sweep${i} ${SHINE_S}s ease-in-out infinite;animation-delay:-${from.toFixed(2)}s}` +
+        `.shine${i}{animation:sweep${i} ${SHINE_S}s linear infinite;animation-delay:-${from.toFixed(2)}s}` +
         `@media (prefers-reduced-motion: reduce){.shine${i}{display:none}}</style>` +
         `<clipPath id="cur${i}"><polygon points="${points.join(' ')}"/></clipPath>`
     }

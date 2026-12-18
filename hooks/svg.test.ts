@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAR_H, BAR_W, BLUE, BRAND_SVG, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, TURN_H, TURN_LINES, TURN_W, barSvg, dotsSvg, dotsWidth, stepperSvg, turnKeyframes, turnLines, turnSvg } from './svg'
+import { BAR_H, BAR_W, BLUE, BRAND_SVG, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, TURN_H, TURN_LINES, TURN_PACE, TURN_W, barSvg, dotsSvg, dotsWidth, stepperSvg, turnKeyframes, turnLines, turnSvg } from './svg'
 
 describe('card dots', () => {
   const dots = (svg: string) => (svg.match(/<rect /g) ?? []).length
@@ -113,36 +113,48 @@ describe('YOU and AI tags', () => {
     for (const { ahead, on } of turnLines('add-refunds')) {
       expect(ahead).toBeGreaterThanOrEqual(55)
       expect(ahead).toBeLessThanOrEqual(90)
-      expect(on).toBeGreaterThan(0)
+      expect(on).toBeGreaterThan(20)
     }
     const { steps } = turnKeyframes('add-refunds')
-    expect(steps.length).toBe(TURN_LINES * 2 + 1)
+    const head = (step: { tail: number; length: number }) => step.tail + step.length
     steps.forEach((step, i) => {
       // Never the whole outline, never a tail past its head
       expect(step.length).toBeGreaterThanOrEqual(0)
       expect(step.length).toBeLessThan(100)
       if (i === 0) return
       const before = steps[i - 1]!
-      // Clockwise only: the head and the tail go forward, in time
+      // Clockwise only, and the head never stops: one pace from the first point to the last
       expect(step.at).toBeGreaterThan(before.at)
       expect(step.tail).toBeGreaterThanOrEqual(before.tail)
-      expect(step.tail + step.length).toBeGreaterThanOrEqual(before.tail + before.length)
+      expect(Math.abs((head(step) - head(before)) / (step.at - before.at) - TURN_PACE)).toBeLessThan(0.5)
     })
-    // Each line starts where the last ended, nothing showing: the loop restarts unseen
-    expect(steps.filter((_, i) => i % 2 === 0).every(step => step.length === 0)).toBe(true)
-    // The start creeps round: no two lines start at the same place on the outline
-    const starts = steps.filter((_, i) => i % 2 === 0).slice(0, TURN_LINES).map(step => step.tail % 100)
-    expect(new Set(starts).size).toBe(TURN_LINES)
+    // Lines start where the tail met the head, nothing showing; the start creeps round
+    const starts = steps.filter(step => step.length === 0)
+    expect(starts.length).toBe(TURN_LINES + 1)
+    expect(new Set(starts.slice(0, TURN_LINES).map(step => Math.round(step.tail % 100))).size).toBe(TURN_LINES)
+    // The loop ends a whole number of turns on, where it started: it starts over unseen
+    expect(Math.round(head(steps[steps.length - 1]!) * 100) % 10000).toBe(0)
   })
-  test('drawn in the outline: a dash and the rest of the outline as a gap, pulled clockwise', () => {
+  test('the tail sets off from rest and gathers speed until it meets the head', () => {
+    const { steps } = turnKeyframes('add-refunds')
+    // The first chase: the points after the line is drawn
+    const chase = steps.slice(1, 10)
+    const speeds = chase.slice(1).map((step, i) => (step.tail - chase[i]!.tail) / (step.at - chase[i]!.at))
+    speeds.slice(1).forEach((speed, i) => expect(speed).toBeGreaterThan(speeds[i]!))
+    expect(speeds[0]!).toBeLessThan(TURN_PACE)
+    expect(speeds[speeds.length - 1]!).toBeGreaterThan(TURN_PACE)
+  })
+  test('drawn in the outline: a dash and the rest of the outline as a gap, pulled clockwise, at an even pace', () => {
     const svg = turnSvg('ai', 'add-refunds')
     expect(arc(svg)).toContain('pathLength="100" stroke-dasharray="0 100"')
     const { seconds, steps, from } = turnKeyframes('ai:add-refunds')
     const second = steps[1]!
-    expect(svg).toContain(`${((second.at / seconds) * 100).toFixed(2)}%{stroke-dashoffset:0;stroke-dasharray:${second.length} ${100 - second.length}}`)
+    expect(svg).toContain(`${((second.at / seconds) * 100).toFixed(3)}%{stroke-dashoffset:0;stroke-dasharray:${second.length} ${100 - second.length}}`)
     const name = /class="spin (t[0-9a-z]+)"/.exec(svg)?.[1]
-    expect(svg).toContain(`@keyframes ${name}{0.00%{`)
-    expect(svg).toContain(`.${name}{animation:${name} ${seconds.toFixed(2)}s ease-in-out infinite;animation-delay:-${from.toFixed(2)}s}`)
+    expect(svg).toContain(`@keyframes ${name}{0.000%{`)
+    // Straight from point to point: no easing that would stop the head at each one
+    expect(svg).toContain(`.${name}{animation:${name} ${seconds.toFixed(2)}s linear infinite;animation-delay:-${from.toFixed(2)}s}`)
+    expect(svg).not.toContain('ease')
     expect(svg).toMatch(/<rect x="1" y="1"[^>]*stroke-opacity="0.25"\/>/)
   })
   test("each change its own pace, kept from one drawing to the next", () => {
