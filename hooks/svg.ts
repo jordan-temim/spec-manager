@@ -57,29 +57,81 @@ export const BRAND_SVG =
   `<tspan font-weight="800" fill="${GREEN}">spec</tspan><tspan dx="5" font-weight="500" fill="${MUTED}">manager</tspan></text></svg>`
 
 // The YOU and AI tags on the desktop: the word in white on the actor's colour, and
-// round it a loader on a faint track of the same colour: the outline draws itself all
-// the way round, clockwise, then its tail goes after its head and wipes it out the same
-// way, and it starts again; six seconds the whole. The source never changes, so the
-// frame it is drawn in keeps playing from one drawing of the pane to the next. Still
-// under reduced motion: the track alone
+// round it a loader on a faint track of the same colour, running clockwise. A line
+// draws itself from where the last one ended; before it closes the loop its tail sets
+// off after it, faster, and wipes it out where they meet; the next starts there. So the
+// start creeps round the tag, a little further each time. How far the head gets before
+// the tail sets off, and how far it goes on, are drawn from a seed: the tag's change,
+// so two tags never move together, nor start their loop at the same place, and each
+// keeps its own source from one drawing of the pane to the next, the frame it is drawn
+// in playing on. Still under reduced motion: the track alone
 export const TURN_H = 22
 const TURN_PAD = 3
 export const TURN_W: Record<Turn, number> = { ai: 32, you: 42 }
-export const TURN_S = 6
-export const turnSvg = (turn: Turn) => {
+// Lines in one loop of the animation, and the pace: seconds per outline drawn, and the chase
+export const TURN_LINES = 7
+const DRAW_S = 4
+const CHASE_S = 2.4
+// A string to a number, then numbers from it (mulberry32): the same seed, the same lines
+const seedOf = (text: string) => {
+  let h = 2166136261
+  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  return h >>> 0
+}
+const randomFrom = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) >>> 0
+  let t = seed
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+// Each line, in hundredths of the outline: how far the head goes before the tail sets
+// off (55 to 90: never the whole loop), then how much further while the tail catches up
+export const turnLines = (seed: string) => {
+  const random = randomFrom(seedOf(seed))
+  return Array.from({ length: TURN_LINES }, () => ({ ahead: 55 + Math.round(random() * 35), on: 8 + Math.round(random() * 14) }))
+}
+// Where the tail stands (the offset, pulled back) and how long the line is, over time.
+// The pattern repeats every outline (a dash, then the rest of the outline as a gap), so
+// a line that crosses the start of the outline shows on both sides of it
+export const turnKeyframes = (seed: string) => {
+  const random = randomFrom(seedOf(seed) ^ 0x9e3779b9)
+  const lines = turnLines(seed)
+  const steps: { at: number; tail: number; length: number }[] = []
+  let at = 0
+  let tail = 0
+  for (const { ahead, on } of lines) {
+    steps.push({ at, tail, length: 0 })
+    at += (ahead / 100) * DRAW_S
+    steps.push({ at, tail, length: ahead })
+    at += CHASE_S
+    tail += ahead + on
+  }
+  steps.push({ at, tail, length: 0 })
+  // Where in its loop the tag starts, from the same seed: opened together, tags do not
+  // start together
+  return { seconds: at, steps, from: random() * at }
+}
+export const turnSvg = (turn: Turn, seed = '') => {
   const w = TURN_W[turn]
   const color = turnColor(turn)
   const ring = `x="1" y="1" width="${w - 2}" height="${TURN_H - 2}" rx="5" fill="none" stroke="${color}" stroke-width="1.5"`
+  const { seconds, steps, from } = turnKeyframes(`${turn}:${seed}`)
+  // Named after the seed: pictures drawn into one page share their keyframes and classes
+  const name = `t${seedOf(`${turn}:${seed}`).toString(36)}`
+  const frames = steps
+    .map(({ at, tail, length }) => `${((at / seconds) * 100).toFixed(2)}%{stroke-dashoffset:${-tail};stroke-dasharray:${length} ${100 - length}}`)
+    .join('')
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${TURN_H}" viewBox="0 0 ${w} ${TURN_H}">` +
-    // A rect's outline starts at its top left and runs clockwise. One dash as long as the
-    // outline, then a gap as long: pulled forward, the dash comes in from the start
-    // (drawn), covers it all, then leaves past the end (wiped from the tail)
-    `<style>@keyframes spin{0%{stroke-dashoffset:100}50%{stroke-dashoffset:0}100%{stroke-dashoffset:-100}}` +
-    `.spin{animation:spin ${TURN_S}s ease-in-out infinite}` +
+    // A rect's outline starts at its top left and runs clockwise: a falling offset pulls
+    // the line along it clockwise. Between two lines nothing shows, so the loop starting
+    // over from the top left is not seen
+    `<style>@keyframes ${name}{${frames}}` +
+    `.${name}{animation:${name} ${seconds.toFixed(2)}s ease-in-out infinite;animation-delay:-${from.toFixed(2)}s}` +
     `@media (prefers-reduced-motion: reduce){.spin{display:none}}</style>` +
     `<rect ${ring} stroke-opacity="0.25"/>` +
-    `<rect class="spin" ${ring} pathLength="100" stroke-dasharray="100 100"/>` +
+    `<rect class="spin ${name}" ${ring} pathLength="100" stroke-dasharray="0 100"/>` +
     `<rect x="${TURN_PAD}" y="${TURN_PAD}" width="${w - 2 * TURN_PAD}" height="${TURN_H - 2 * TURN_PAD}" rx="3" fill="${color}"/>` +
     `<text x="${w / 2}" y="${TURN_H / 2}" text-anchor="middle" dominant-baseline="central" font-family="${BRAND_SANS}" ` +
     `font-size="11" font-weight="700" fill="#ffffff">${turn === 'you' ? 'YOU' : 'AI'}</text></svg>`
@@ -163,7 +215,7 @@ export const stepperSvg = (list: { name: string; state: StepState; isSkipped?: b
       shine +=
         // Names keyed by position: keyframes are global to a document holding several steppers
         `<style>@keyframes sweep${i}{0%{transform:translateX(${from}px)}70%,100%{transform:translateX(${to}px)}}` +
-        `.shine${i}{animation:sweep${i} ${SHINE_S}s ease-in-out infinite}` +
+        `.shine${i}{animation:sweep${i} ${SHINE_S}s ease-in-out infinite;animation-delay:-${from.toFixed(2)}s}` +
         `@media (prefers-reduced-motion: reduce){.shine${i}{display:none}}</style>` +
         `<clipPath id="cur${i}"><polygon points="${points.join(' ')}"/></clipPath>`
     }
