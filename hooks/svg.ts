@@ -41,56 +41,49 @@ export const dotsSvg = (current: number, total: number, currentFill: string) =>
 export const BRAND_W = 176
 export const BRAND_H = 28
 export const BRAND_SANS = "system-ui,-apple-system,'Segoe UI','Inter','Noto Sans','DejaVu Sans',sans-serif"
-// Whose move the changes shown wait on, played on the logo: a white dot runs the thread
-// from the first step to the AI's terracotta, to your blue, or to one then the other, and
-// the step it reaches bumps. Off under reduced motion
-export type BrandMotion = 'ai' | 'you' | 'both'
-export const BRAND_S = 4.5
-const STEP_X = [5, 21, 37] as const
-// Keyframes, in % of the loop: where the dot stands, and when each step bumps (start, top, end)
-const BRAND_PLAY: Record<BrandMotion, { dot: [number, number][]; fade: number; ai?: [number, number, number]; you?: [number, number, number] }> = {
-  ai: { dot: [[0, 0], [22, 16]], fade: 34, ai: [22, 28, 36] },
-  you: { dot: [[0, 0], [30, 32]], fade: 42, you: [30, 36, 44] },
-  both: { dot: [[0, 0], [18, 16], [32, 16], [48, 32]], fade: 58, ai: [18, 24, 32], you: [48, 54, 62] },
-}
-// The desktop draws the logo as an image, made anew each time the pane is drawn, once a
-// second for its clock: each new image would play the loop from its start. Started that
-// far back into the loop, it goes on where the last one was, read off the clock
-export const brandPhase = (now: number) => ((now / 1000) % BRAND_S + BRAND_S) % BRAND_S
-const loop = (name: string, now: number | undefined) =>
-  `animation:${name} ${BRAND_S}s ease-in-out infinite` + (now === undefined ? '' : `;animation-delay:-${brandPhase(now).toFixed(2)}s`)
-const bump = (name: string, [from, top, to]: [number, number, number], now: number | undefined) =>
-  `@keyframes ${name}{0%,${from}%{transform:scale(1)}${top}%{transform:scale(1.5)}${to}%,100%{transform:scale(1)}}` +
-  `.${name}{transform-box:fill-box;transform-origin:center;${loop(name, now)}}`
-const brandStyle = (motion: BrandMotion, now: number | undefined) => {
-  const play = BRAND_PLAY[motion]
-  const last = play.dot[play.dot.length - 1]![1]
-  const moves = play.dot.map(([at, x]) => `${at}%{transform:translateX(${x}px);opacity:1}`).join('')
-  return (
-    `<style>@keyframes smrun{${moves}${play.fade}%,100%{transform:translateX(${last}px);opacity:0}}` +
-    `.smrun{${loop('smrun', now)}}` +
-    (play.ai ? bump('smai', play.ai, now) : '') +
-    (play.you ? bump('smyou', play.you, now) : '') +
-    `@media (prefers-reduced-motion: reduce){.smrun{display:none}.smai,.smyou{animation:none}}</style>`
-  )
-}
 // The wordmark: a fixed SVG, larger and heavier than text can be (an image cannot follow
 // the theme, so its colours read on both). A change's life told in the pane's colours:
 // a step done in grey, one the AI took in terracotta, the open one waiting on you in
-// blue; then "spec" in the spec's green and "manager" in the neutral grey. `now`, the
-// clock the pane is drawn at, keeps the loop going from one drawing to the next
-export const brandSvg = (motion?: BrandMotion, now?: number) =>
+// blue; then "spec" in the spec's green and "manager" in the neutral grey. It stays
+// still: whose move it is turns on the YOU and AI tags
+export const BRAND_SVG =
   `<svg xmlns="http://www.w3.org/2000/svg" width="${BRAND_W}" height="${BRAND_H}" viewBox="0 0 ${BRAND_W} ${BRAND_H}">` +
-  (motion ? brandStyle(motion, now) : '') +
   // The thread stops at the open step's edge; the words in one text, spaced by the font
   `<line x1="5" y1="14" x2="31" y2="14" stroke="${THREAD}" stroke-width="2"/>` +
-  `<circle cx="${STEP_X[0]}" cy="14" r="4" fill="${MUTED}"/>` +
-  `<circle${motion && motion !== 'you' ? ' class="smai"' : ''} cx="${STEP_X[1]}" cy="14" r="4" fill="${CLAY}"/>` +
-  `<circle${motion && motion !== 'ai' ? ' class="smyou"' : ''} cx="${STEP_X[2]}" cy="14" r="5" fill="none" stroke="${BLUE}" stroke-width="2.4"/>` +
-  // The dot, white with a grey rim so it reads on a white pane too
-  (motion ? `<circle class="smrun" cx="${STEP_X[0]}" cy="14" r="2.2" fill="#ffffff" stroke="${MUTED}" stroke-width="0.6"/>` : '') +
+  `<circle cx="5" cy="14" r="4" fill="${MUTED}"/>` +
+  `<circle cx="21" cy="14" r="4" fill="${CLAY}"/>` +
+  `<circle cx="37" cy="14" r="5" fill="none" stroke="${BLUE}" stroke-width="2.4"/>` +
   `<text x="50" y="20" font-family="${BRAND_SANS}" font-size="18" letter-spacing="-0.3">` +
   `<tspan font-weight="800" fill="${GREEN}">spec</tspan><tspan dx="5" font-weight="500" fill="${MUTED}">manager</tspan></text></svg>`
+
+// The YOU and AI tags on the desktop: the word in white on the actor's colour, and
+// round it a loader turning clockwise, a short arc running along a faint track of the
+// same colour. The source never changes, so the frame it is drawn in keeps playing from
+// one drawing of the pane to the next; were it ever made anew, a turn lasting a second,
+// as long as between two drawings, picks up about where it was. Still under reduced
+// motion: the track alone
+export const TURN_H = 22
+const TURN_PAD = 3
+export const TURN_W: Record<Turn, number> = { ai: 32, you: 42 }
+export const TURN_S = 1
+export const turnSvg = (turn: Turn) => {
+  const w = TURN_W[turn]
+  const color = turnColor(turn)
+  const ring = `x="1" y="1" width="${w - 2}" height="${TURN_H - 2}" rx="5" fill="none" stroke="${color}" stroke-width="1.5"`
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${TURN_H}" viewBox="0 0 ${w} ${TURN_H}">` +
+    // A rect's outline starts at its top left and runs clockwise: the dash pulled
+    // forward along it turns clockwise
+    `<style>@keyframes spin{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}` +
+    `.spin{animation:spin ${TURN_S}s linear infinite}` +
+    `@media (prefers-reduced-motion: reduce){.spin{display:none}}</style>` +
+    `<rect ${ring} stroke-opacity="0.25"/>` +
+    `<rect class="spin" ${ring} pathLength="100" stroke-dasharray="25 75" stroke-linecap="round"/>` +
+    `<rect x="${TURN_PAD}" y="${TURN_PAD}" width="${w - 2 * TURN_PAD}" height="${TURN_H - 2 * TURN_PAD}" rx="3" fill="${color}"/>` +
+    `<text x="${w / 2}" y="${TURN_H / 2}" text-anchor="middle" dominant-baseline="central" font-family="${BRAND_SANS}" ` +
+    `font-size="11" font-weight="700" fill="#ffffff">${turn === 'you' ? 'YOU' : 'AI'}</text></svg>`
+  )
+}
 // A step's number on the help page, white in a round of the colour of who takes it
 export const NUMBER_D = 20
 export const numberSvg = (n: number, fill: string) =>

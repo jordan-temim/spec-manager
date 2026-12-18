@@ -5,7 +5,7 @@ import type { EngineInterface, RenderChildren, RenderElement, RenderInput } from
 
 import { ALL, clip, fileUrl, isNotInstalled, mdHref, mdText, settle, steps } from './model'
 import { POLL_MS, SCAN_MAX_DIRS, refresh, select, sessionOf } from './load'
-import { BAR_H, BAR_W, BLUE, BRAND_H, BRAND_W, CLAY, DOT, GREEN, MUTED, NUMBER_D, RULE_SVG, TAB_H, WASH, actorColor, barSvg, brandSvg, dotsSvg, dotsWidth, numberSvg, stepperSvg, stepperWidth, turnColor } from './svg'
+import { BAR_H, BAR_W, BLUE, BRAND_H, BRAND_W, CLAY, DOT, GREEN, MUTED, NUMBER_D, RULE_SVG, TAB_H, WASH, actorColor, barSvg, BRAND_SVG, TURN_H, TURN_W, dotsSvg, dotsWidth, numberSvg, stepperSvg, stepperWidth, turnColor, turnSvg } from './svg'
 import type { Change, HelpTab, Module, Progress, Task, Turn, View } from '../types'
 
 // The same state as load.ts's: the state scan reads the atoms a file writes in its own consts
@@ -98,11 +98,10 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   // blank rows that only give the desktop some air
   const air = (rows: number) => (Svg ? rows : rows - 1)
   // On the terminal, which has no SVG, the wordmark is text: the three steps, then the words.
-  // On the desktop it plays whose move the changes shown wait on: the AI's, yours, or both
-  const logo = (yours: number, ais: number) => (
+  const logo = (
     <Box flexDirection="row" justifyContent="flex-end" flexGrow={1}>
       {Svg ? (
-        <Svg source={brandSvg(yours > 0 && ais > 0 ? 'both' : yours > 0 ? 'you' : ais > 0 ? 'ai' : undefined, now)} alt="Spec Manager" width={BRAND_W} height={BRAND_H} />
+        <Svg source={BRAND_SVG} alt="Spec Manager" width={BRAND_W} height={BRAND_H} />
       ) : (
         <Text>
           <Text color={MUTED}>●</Text>
@@ -116,14 +115,24 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       )}
     </Box>
   )
-  // The way to the help page on the left, the logo on the right, played for the changes
-  // shown: how many wait on you, how many on the AI
-  const brand = (yours = 0, ais = 0) => (
+  // The way to the help page on the left, the logo on the right
+  const brand = (
     <Box marginBottom={1} flexDirection="row" alignItems="center">
       <Button key="help:open" label="? Help" variant="secondary" onPress={() => update($, help, () => 'cycle')} />
-      {logo(yours, ais)}
+      {logo}
     </Box>
   )
+  // The same tag on each change and, counted, on the headings. On the desktop a loader
+  // turns round it: the move waits on that side. A drawn frame, so the tag keeps its
+  // exact size; the terminal keeps the word in reverse video
+  const turnTag = (turn: Turn) =>
+    Svg ? (
+      <Svg source={turnSvg(turn)} alt={turn === 'you' ? 'YOU' : 'AI'} width={TURN_W[turn]} height={TURN_H} isInteractive />
+    ) : (
+      <Text bold inverse color={turnColor(turn)}>
+        {turn === 'you' ? ' YOU ' : ' AI '}
+      </Text>
+    )
   // What the two tags mean: the kind of the next step, not who is acting right now
   const legend = (
     <Text dimColor>
@@ -145,11 +154,6 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       <Box key={key} flexDirection="row" columnGap={1} borderStyle={Svg ? 'round' : undefined} borderColor={MUTED} backgroundColor={Svg ? WASH : undefined} paddingX={Svg ? 1 : 0}>
         {content}
       </Box>
-    )
-    const tag = (text: string, color: string) => (
-      <Text bold inverse color={color}>
-        {` ${text} `}
-      </Text>
     )
     // A mark as the pane draws it, then what it means
     const mark = (key: string, drawn: any, meaning: string) => (
@@ -189,8 +193,8 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       marks: (
         <Box flexDirection="column" gap={air(1)}>
           <Box flexDirection="column">
-            {mark('you', tag('YOU', BLUE), 'Your move, on a change of yours')}
-            {mark('ai', tag('AI', CLAY), "The AI's move")}
+            {mark('you', turnTag('you'), 'Your move, on a change of yours')}
+            {mark('ai', turnTag('ai'), "The AI's move")}
           </Box>
           <Box flexDirection="column">
             {mark('task', <Text color={CLAY}>◦</Text>, 'A task to do: the AI builds them all')}
@@ -228,7 +232,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
           <Button key="help:back" label="← Back" variant="secondary" onPress={() => update($, help, () => '')} />
           {/* In plain text: terracotta is the AI's, blue yours */}
           <Text bold>How spec manager works</Text>
-          {logo(0, 0)}
+          {logo}
         </Box>
         {/* The tabs: the one open at full strength, the others dimmed */}
         <Box flexDirection="row" columnGap={2} flexWrap="wrap">
@@ -283,13 +287,6 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
       {badge}
     </Box>
   )
-  // The same tag on each change and, counted, on the CHANGES heading
-  const turnTag = (turn: Turn, count?: number) => (
-    <Text bold inverse color={turnColor(turn)}>
-      {turn === 'you' ? ' YOU' : ' AI'}
-      {count === undefined ? ' ' : ` ${count} `}
-    </Text>
-  )
   const tagOf = (change: Change) => turnTag(change.turn)
   const turnSummary = (list: Change[]) => {
     const yours = list.filter(c => c.turn === 'you').length
@@ -299,7 +296,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   // read like a name or a score
   const turnCounts = (yours: number, ais: number) => {
     return (
-      <Box flexDirection="row" flexShrink={0}>
+      <Box flexDirection="row" alignItems="center" flexShrink={0}>
         {yours > 0 && <Text>{yours} </Text>}
         {yours > 0 && turnTag('you')}
         {yours > 0 && ais > 0 && <Text>{'  '}</Text>}
@@ -732,7 +729,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
     )
     return (
       <Box flexDirection="column">
-        {brand(yours, ais)}
+        {brand}
         {frame(
           <Box flexDirection="column">
             {heading('MODULES', modules.length, (yours > 0 || ais > 0) && turnCounts(yours, ais))}
@@ -771,7 +768,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   if (roots.length === 0) {
     return (
       <Box flexDirection="column">
-        {brand()}
+        {brand}
         {nav}
         <Text dimColor>Loading {current?.name ?? 'module'}…</Text>
       </Box>
@@ -780,7 +777,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
 
   return (
     <Box flexDirection="column">
-      {brand(changes.filter(c => c.turn === 'you').length, changes.filter(c => c.turn === 'ai').length)}
+      {brand}
       {nav}
       {frame(
         <Box flexDirection="column">
