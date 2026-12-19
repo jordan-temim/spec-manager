@@ -215,9 +215,30 @@ claude plugin test .
 
 A GitHub workflow (`.github/workflows/check.yml`) runs both on every push and pull request, fails when the plugin code changes without a higher `version` in `plugin.json` (`claude plugin update` would skip such a release), tags each released version (`v0.1.0`, …) and publishes a GitHub release for it, titled and described by the release commit.
 
-The mod is ten files under `hooks/`: `register.tsx`, the hooks (session start and end, `/spec-manager`, the pane); `model.ts`, what the OpenSpec files say (parsing, phase and steps, module names), with no `$`; `load.ts`, reading the repository (modules, `openspec`, sessions, the refresh); `svg.ts`, the palette and the SVG drawings; `loader.ts`, the `YOU` / `AI` beads and their loader. The pane is `pane.tsx`, which reads its state and picks the page, drawn by `help.tsx`, `overview.tsx` or `module.tsx` from the pieces they share in `kit.tsx` (the surface's elements, the logo, the tags, frames and headings). `types/index.d.ts` declares the state it keeps. Two rules of the validator shape the split: a function given `$` in another file is a `function` declaration, so the scan follows it there (and the privacy check sees its calls); a file that reads or writes state declares the atom in its own consts.
+The mod lives under `hooks/`, one concern per file:
 
-`hooks/model.test.ts` covers the parsing and the rules (who does the next step, module lookup, what may be read), `svg.test.ts` and `pane.test.ts` the drawings' small parts; the `*.test.tsx` files draw the pane on the terminal and the desktop against fake repositories and click through it.
+| File | What it holds |
+| --- | --- |
+| `register.tsx` | the hooks: session start and end, `/spec-manager`, the pane |
+| `config.ts` | the pane's id, its timings, the limits of the search |
+| `session.ts` | what each session keeps between its hooks |
+| `files.ts` | listing folders without following a symbolic link |
+| `discover.ts` | finding the modules, fingerprinting their files |
+| `openspec.ts` | the `openspec` commands, their JSON answers checked into typed values |
+| `read.ts` | reading one module: openspec's answers, then each change's documents |
+| `refresh.ts` | keeping the view up to date: the module shown, what is read again, the clock |
+| `documents.ts` | parsing `tasks.md`, `proposal.md`, `design.md` and the specs (no `$`) |
+| `model.ts` | the rules: phase, steps, who takes the next step, module names, what may be read (no `$`) |
+| `format.ts` | times, the footer, text cut to a width, Markdown kept as plain text (no `$`) |
+| `pool.ts` | running work a few items at a time |
+| `svg.ts`, `loader.ts` | the palette and the SVG drawings; the `YOU` / `AI` beads and their loader |
+| `pane.tsx` | reads the state and picks the page |
+| `help.tsx`, `overview.tsx`, `module.tsx`, `change.tsx` | the help, the overview, a module, one change of a module |
+| `kit.tsx` | what the pages share: the surface's elements, the logo, the tags, frames and headings |
+
+`types/index.d.ts` declares the state the pane keeps. Two rules of the validator shape the split: a function given `$` in another file is a `function` declaration, so the scan follows it there (and the privacy check sees its calls); a file that reads or writes state declares the atom in its own consts.
+
+`hooks/model.test.ts` covers the parsing and the rules (who does the next step, module lookup, what may be read), `svg.test.ts`, `loader.test.ts` and `format.test.ts` the drawings' and words' small parts; the `*.test.tsx` files draw the pane on the terminal and the desktop against fake repositories, built with `hooks/fake-repo.test.helpers.ts`, and click through it.
 
 ## Security
 

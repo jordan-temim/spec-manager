@@ -1,7 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { SCAN_MAX_DIRS, discover } from './load'
-import { footer } from './pane'
+import { SCAN_MAX_DIRS } from './config'
+import { discover } from './discover'
+import { footer } from './format'
 
 // The search for modules on its own, against a plain stand-in for the three calls it
 // makes, built from one tree (a folder's sub-folders by path) as the engine would answer:
@@ -40,8 +41,8 @@ test('a repository too large to search whole is cut short, and the footer says s
   expect(found.isCut).toBe(true)
   // So many folders listed, and no more
   expect(seen.listings).toBe(SCAN_MAX_DIRS)
-  expect(footer(0, 0, 0, found.isCut)).toContain(`search stopped after ${SCAN_MAX_DIRS} folders`)
-  expect(footer(0, 0, 0, false)).not.toContain('search stopped')
+  expect(footer({ nextPollAt: 0, updatedAt: 0, now: 0, isCut: found.isCut })).toContain(`search stopped after ${SCAN_MAX_DIRS} folders`)
+  expect(footer({ nextPollAt: 0, updatedAt: 0, now: 0, isCut: false })).not.toContain('search stopped')
 })
 
 test('where a large repository is cut does not depend on which listing answers first', async () => {

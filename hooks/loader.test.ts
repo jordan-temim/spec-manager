@@ -4,7 +4,7 @@ import { TURN_CREEP, TURN_D, TURN_LINES, TURN_PACE, turnKeyframes, turnLines, tu
 import { BLUE, CLAY } from './svg'
 
 describe('YOU and AI tags', () => {
-  const arc = (svg: string) => /<circle class="spin [^"]+"[^>]*>/.exec(svg)?.[0] ?? ''
+  const arc = (svg: string) => /<circle class="t[0-9a-z]+"[^>]*>/.exec(svg)?.[0] ?? ''
   test('a bead of the actor colour with the word in white, the loader on a ring of the same colour', () => {
     for (const [turn, color, word] of [['ai', CLAY, 'AI'], ['you', BLUE, 'YOU']] as const) {
       const svg = turnSvg(turn)
@@ -107,7 +107,7 @@ describe('YOU and AI tags', () => {
     const { seconds, steps, from } = turnKeyframes('ai:add-refunds')
     const second = steps[1]!
     expect(svg).toContain(`${((second.at / seconds) * 100).toFixed(3)}%{stroke-dashoffset:0;stroke-dasharray:${second.length} ${100 - second.length}}`)
-    const name = /class="spin (t[0-9a-z]+)"/.exec(svg)?.[1]
+    const name = /class="(t[0-9a-z]+)"/.exec(svg)?.[1]
     expect(svg).toContain(`@keyframes ${name}{0.000%{`)
     // Straight from point to point: no easing that would stop the head at each one
     expect(svg).toContain(`.${name}{animation:${name} ${seconds.toFixed(2)}s linear infinite;animation-delay:-${from.toFixed(2)}s}`)
@@ -129,10 +129,15 @@ describe('YOU and AI tags', () => {
     expect(turnKeyframes('you:add-refunds').from).not.toBe(turnKeyframes('you:add-payouts').from)
     expect(turnKeyframes('you:add-refunds').from).toBeLessThan(turnKeyframes('you:add-refunds').seconds)
     // Each under its own name: drawn into one page, they would share their keyframes
-    const name = (svg: string) => /class="spin (t[0-9a-z]+)"/.exec(svg)?.[1]
+    const name = (svg: string) => /class="(t[0-9a-z]+)"/.exec(svg)?.[1]
     expect(name(turnSvg('you', 'add-refunds'))).not.toBe(name(turnSvg('you', 'add-payouts')))
   })
   test('under reduced motion the arc is hidden, the track stays', () => {
-    expect(turnSvg('you')).toContain('@media (prefers-reduced-motion: reduce){.spin{display:none}}')
+    const svg = turnSvg('you', 'add-refunds')
+    const name = /class="(t[0-9a-z]+)"/.exec(svg)![1]
+    expect(svg).toContain(`@media (prefers-reduced-motion: reduce){.${name}{display:none}}`)
+    // Drawn into the page, the rule reaches no class but the tag's own: never a page's .spin
+    const rules = /<style>([\s\S]*)<\/style>/.exec(svg)![1]!.replace(/@keyframes [^{]+\{(?:[^{}]*\{[^}]*\})*\}/g, '')
+    expect(rules.match(/\.[a-z][\w-]*/g)!.every(selector => selector === `.${name}`)).toBe(true)
   })
 })

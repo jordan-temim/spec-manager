@@ -1,13 +1,15 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
+
+import { PANE, fakeRepo, file, mountPane, paneProps, ran, runCommand } from './fake-repo.test.helpers'
+import type { FakeTree, On } from './fake-repo.test.helpers'
 
 // A repository with two OpenSpec modules, two levels down
-const DIRS: Record<string, [string, 'dir' | 'file'][]> = {
-  '/repo': [['.git', 'dir'], ['packages', 'dir'], ['README.md', 'file']],
-  '/repo/packages': [['paiement', 'dir'], ['catalogue', 'dir']],
-  '/repo/packages/paiement': [['openspec', 'dir'], ['src', 'dir']],
-  '/repo/packages/catalogue': [['openspec', 'dir']],
+const TREE: FakeTree = {
+  '/repo': ['.git', 'packages', file('README.md')],
+  '/repo/packages': ['paiement', 'catalogue'],
+  '/repo/packages/paiement': ['openspec', 'src'],
+  '/repo/packages/catalogue': ['openspec'],
 }
-const EXISTING = new Set(['/repo/.git', '/repo/packages/paiement/openspec', '/repo/packages/catalogue/openspec'])
 
 const OPENSPEC: Record<string, Record<string, unknown>> = {
   '/repo/packages/paiement': {
@@ -34,43 +36,23 @@ const OPENSPEC: Record<string, Record<string, unknown>> = {
   },
 }
 
-// Every command but openspec refused and kept: the pane runs openspec alone, git included
-const fakeRepo = (on: any) => {
-  const unexpected: string[][] = []
-  mock.clock(on)
-  mock.store(on)
-  // A hook beneath the plugins answers a call on $ with { value } (or refuses it with { deny })
-  on('session.cwd', () => ({ value: '/repo' }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: EXISTING.has(e.path) }))
-  on('fs.list', (_: unknown, e: { path: string }) => ({
-    value: (DIRS[e.path] ?? []).map(([name, kind]) => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })),
-  }))
-  on('fs.read', () => ({ deny: 'ENOENT' }))
-  on('process.run', (_: unknown, e: { argv: readonly string[]; init?: { cwd?: string } }) => {
-    if (e.argv[0] !== 'openspec') {
-      unexpected.push([...e.argv])
-      return { deny: `not openspec: ${e.argv[0]}` }
-    }
-    const [, verb, flag] = e.argv
-    const answers = OPENSPEC[e.init?.cwd ?? ''] ?? {}
-    const body = flag === '--specs' ? { specs: [] } : flag === '--archived' ? { changes: [] } : answers[verb ?? '']
-    return { value: { exitCode: 0, stdout: JSON.stringify(body ?? { changes: [] }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+// Every command but openspec is refused and kept in `unexpected`: the pane runs openspec
+// alone, git included
+const fakeModules = (on: On) =>
+  fakeRepo(on, {
+    tree: TREE,
+    openspec: ({ command, cwd }) => {
+      if (command === 'specs') return ran({ specs: [] })
+      if (command === 'archived') return ran({ changes: [] })
+      return ran(OPENSPEC[cwd]?.[command] ?? { changes: [] })
+    },
   })
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  return { unexpected }
-}
-
-const runCommand = ($: any, args: string) =>
-  $.command.run({ command: 'spec-manager', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
-
-const PANE = { component: 'Pane', requestId: 'spec-manager' } as const
-const props = { title: 'OpenSpec', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as const
 
 test('at the repo top, the overview lists both modules and a press opens one', async ($, on) => {
-  const { unexpected } = fakeRepo(on)
+  const { unexpected } = fakeModules(on)
   for (const surface of ['terminal', 'desktop'] as const) {
     await runCommand($, 'all')
-    const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
+    const ui = await mountPane($, { surface })
     expect(await ui.find({ type: 'Text', text: /MODULES/ })).toBeDefined()
     expect(await ui.find({ key: 'open:/repo/packages/paiement' })).toBeDefined()
     expect(await ui.find({ key: 'open:/repo/packages/catalogue' })).toBeDefined()
@@ -93,10 +75,10 @@ test('at the repo top, the overview lists both modules and a press opens one', a
 })
 
 test('/spec-manager <module> opens that module, its change the reader\'s like any other', async ($, on) => {
-  const { unexpected } = fakeRepo(on)
+  const { unexpected } = fakeModules(on)
   const answer = await runCommand($, 'catalogue')
   expect(answer.text).toBe('Showing packages/catalogue.')
-  const ui = await $.ui.mount({ plugin: 'spec-manager', surface: 'desktop', ...PANE, props })
+  const ui = await mountPane($)
   expect(await ui.find({ type: 'Text', text: /variants/ })).toBeDefined()
   // A plan to review: it waits on the reader, with what to type, whoever wrote it
   expect(await ui.find({ type: 'Text', text: /^● Waiting on you$/ })).toBeDefined()
@@ -108,19 +90,20 @@ test('/spec-manager <module> opens that module, its change the reader\'s like an
 })
 
 test('the terminal draws the stepper as text', async ($, on) => {
-  fakeRepo(on)
+  fakeModules(on)
   await runCommand($, 'paiement')
-  const ui = await $.ui.mount({ plugin: 'spec-manager', surface: 'terminal', ...PANE, props })
+  const ui = await mountPane($, { surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /✓ proposal/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /◐ apply/ })).toBeDefined()
   await ui.unmount()
 })
 
 test('on the terminal, the rule between changes fits the frame', async ($, on) => {
-  fakeRepo(on)
+  fakeModules(on)
   await runCommand($, 'paiement')
   // A terminal far wider than the pane, as with a docked pane
   const viewport = { columns: 200, rows: 50, isFullscreen: true }
+  const props = paneProps()
   const ui = await $.ui.mount({ plugin: 'spec-manager', surface: 'terminal', ...PANE, props, viewport } as any)
   const rule = await ui.find({ type: 'Text', text: /^─+$/ })
   expect(rule).toBeDefined()
@@ -129,19 +112,19 @@ test('on the terminal, the rule between changes fits the frame', async ($, on) =
 })
 
 test('the pane says what the two tags mean, on both surfaces', async ($, on) => {
-  fakeRepo(on)
+  fakeModules(on)
   for (const surface of ['terminal', 'desktop'] as const) {
     await runCommand($, 'paiement')
-    const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
+    const ui = await mountPane($, { surface })
     expect(await ui.find({ type: 'Text', text: /AI builds · YOU act/ })).toBeDefined()
     await ui.unmount()
   }
 })
 
 test('a change of another schema gets as many dots as it has steps', async ($, on) => {
-  fakeRepo(on)
+  fakeModules(on)
   await runCommand($, 'all')
-  const ui = await $.ui.mount({ plugin: 'spec-manager', surface: 'terminal', ...PANE, props })
+  const ui = await mountPane($, { surface: 'terminal' })
   // catalogue's change has one document (proposal), so three steps: proposal, apply,
   // archive; drawn ● ◉ ○ on the terminal, not six as the spec-driven ones
   const dots = await ui.find({ type: 'Text', text: /^●◉○$/ })

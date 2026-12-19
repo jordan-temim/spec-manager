@@ -1,64 +1,50 @@
-// What the pane's three pages share: the surface's elements, the logo and the way to the
-// help, the YOU / AI tags, frames and headings, and the words of time
+// The pieces the pane's pages share: the surface's elements, the logo and the help
+// button, the YOU / AI tags, headings and frames.
 
 import { atom, update } from 'claude-code'
-import type { EngineInterface, RenderInput } from 'claude-code'
+import type { EngineInterface, RenderChildren, RenderInput } from 'claude-code'
 
-import { SCAN_MAX_DIRS } from './load'
 import { TURN_D, turnSvg } from './loader'
 import { BLUE, BRAND_H, BRAND_SVG, BRAND_W, CLAY, GREEN, MUTED, WASH, turnColor } from './svg'
 import type { HelpTab, Turn } from '../types'
 
-// The same state as pane.tsx's: the state scan reads the atoms a file writes in its own consts
+// Every file that reads or writes a piece of state declares its atom itself: the
+// validator only follows atoms declared in the file's own consts
 const help = atom({ plugin: 'spec-manager', key: 'help' } as const, '' as '' | HelpTab)
 
-// A frame's padding, each side; its border and padding, both sides
+/** A frame's padding on each side; its border and padding on both sides together. */
 export const FRAME_PAD = 1
 export const FRAME_INSET = 2 * (1 + FRAME_PAD)
 
-export const clock = (ms: number) => {
-  const d = new Date(ms)
-  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
-}
-
-// "updated at 20:35:37 · refresh in 2s"
-export const footer = (nextPollAt: number, updatedAt: number, now: number | undefined, isCut = false) => {
-  const left = now === undefined ? undefined : Math.max(0, Math.ceil((nextPollAt - now) / 1000))
-  // A repository too large to search whole: modules further down may be missing
-  const cut = isCut ? ` · search stopped after ${SCAN_MAX_DIRS} folders` : ''
-  return `updated at ${clock(updatedAt)}${left === undefined ? '' : ` · refresh in ${left}s`}${cut}`
-}
-
-// "5m ago"; nothing for a date openspec wrote in a form that does not parse
-export const ago = (iso: string, now: number) => {
-  const at = Date.parse(iso)
-  if (!Number.isFinite(at)) return ''
-  const minutes = Math.max(0, Math.floor((now - at) / 60000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
-  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h ago`
-  return `${Math.floor(minutes / (60 * 24))}d ago`
-}
-
 export type Kit = ReturnType<typeof kitOf>
 
-// The pieces, made once per drawing for the surface it is drawn on
+export type HeadingOptions = {
+  /** Drawn at the right end of the heading: tag counts, a chevron. */
+  badge?: RenderChildren
+  /** A closed block has nothing under its heading, so no space below it. */
+  isClosed?: boolean
+}
+
+/**
+ * The pieces, made once per drawing for the surface it is drawn on.
+ *
+ * The desktop draws SVG and Markdown; the terminal draws text only, so there the counts
+ * stand in for the bars and symbols for the stepper. Both are asked by surface, since
+ * newer terminals carry an Svg element that draws nothing.
+ *
+ * Groups are column Boxes rather than `<>…</>`: a fragment builds the same Box, but types
+ * its children more narrowly (no `cond && …`, no mapped list).
+ */
 export function kitOf($: EngineInterface, e: RenderInput<'Pane'>) {
   const elements = $.ui.resolve(e)
   const { Box, Text, Button } = elements
-  // Groups are written as column Boxes rather than `<>…</>`: a fragment builds the very
-  // same Box, but its children are typed narrower (no `cond && …`, no mapped list)
-  // The terminal draws text: there the counts stand in for the bars, symbols for the
-  // stepper. Asked by surface, since newer terminals carry an Svg that draws nothing
   const Svg = e.surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined
-  // A document's link, on the desktop alone: its Link draws a file link as plain text, but
-  // its Markdown, the renderer of Claude's own replies, opens one in the Files tab. The
-  // terminal has none to offer: a Link there opened nothing and wrote out the whole URL
+  // Only the desktop's Markdown opens a file link (in the Files tab). Its Link element
+  // draws one as plain text, and the terminal has nothing to open it with.
   const Markdown = e.surface !== 'terminal' && 'Markdown' in elements ? elements.Markdown : undefined
-  // A terminal row is far taller than a pixel: there the frames and cards drop the
-  // blank rows that only give the desktop some air
+  /** Blank rows: a terminal row is far taller than a pixel, so it gets one fewer. */
   const air = (rows: number) => (Svg ? rows : rows - 1)
-  // On the terminal, which has no SVG, the wordmark is text: the three steps, then the words
+
   const logo = (
     <Box flexDirection="row" justifyContent="flex-end" flexGrow={1}>
       {Svg ? (
@@ -76,17 +62,20 @@ export function kitOf($: EngineInterface, e: RenderInput<'Pane'>) {
       )}
     </Box>
   )
-  // The way to the help page on the left, the logo on the right
+
+  /** The help button on the left, the logo on the right. */
   const brand = (
     <Box marginBottom={1} flexDirection="row" alignItems="center">
       <Button key="help:open" label="? Help" variant="secondary" onPress={() => update($, help, () => 'cycle')} />
       {logo}
     </Box>
   )
-  // The same tag on each change and, counted, on the headings. On the desktop a loader
-  // turns round it: the move waits on that side. A drawn frame, so the tag keeps its
-  // exact size; the terminal keeps the word in reverse video
-  // `seed`: what the tag stands for (a change's name), so each tag's loader keeps its own pace
+
+  /**
+   * Who takes the next step. On the desktop a bead with a loader running round it; on the
+   * terminal the word in reverse video. `seed` (a change's name) gives each loader its own
+   * rhythm, so tags never move in step.
+   */
   const turnTag = (turn: Turn, seed: string) =>
     Svg ? (
       <Svg source={turnSvg(turn, seed)} alt={turn === 'you' ? 'YOU' : 'AI'} width={TURN_D} height={TURN_D} isInteractive />
@@ -95,25 +84,28 @@ export function kitOf($: EngineInterface, e: RenderInput<'Pane'>) {
         {turn === 'you' ? ' YOU ' : ' AI '}
       </Text>
     )
-  // The count first, then the usual tag ("1 [YOU]  2 [AI]"): a count inside the tag
-  // read like a name or a score
-  const turnCounts = (yours: number, ais: number) => (
+
+  /** "1 [YOU]  2 [AI]": the count before the tag, which inside it read like a score. A
+   *  count at zero draws nothing. */
+  const turnCounts = (youCount: number, aiCount: number) => (
     <Box flexDirection="row" alignItems="center" flexShrink={0}>
-      {yours > 0 && <Text>{yours} </Text>}
-      {yours > 0 && turnTag('you', 'count')}
-      {yours > 0 && ais > 0 && <Text>{'  '}</Text>}
-      {ais > 0 && <Text>{ais} </Text>}
-      {ais > 0 && turnTag('ai', 'count')}
+      {youCount > 0 && <Text>{youCount} </Text>}
+      {youCount > 0 && turnTag('you', 'count')}
+      {youCount > 0 && aiCount > 0 && <Text>{'  '}</Text>}
+      {aiCount > 0 && <Text>{aiCount} </Text>}
+      {aiCount > 0 && turnTag('ai', 'count')}
     </Box>
   )
-  // What the two tags mean: the kind of the next step, not who is acting right now
+
+  /** What the tags mean: the kind of the next step, not who is acting right now. */
   const legend = (
     <Text dimColor>
       <Text bold color={CLAY}>AI</Text> builds · <Text bold color={BLUE}>YOU</Text> act
     </Text>
   )
-  // Accent-colored caps so the blocks stand apart from their content
-  const heading = (label: string, count: number | string, badge?: any, isClosed = false) => (
+
+  /** A block's heading: its label in bold, a count, and an optional badge on the right. */
+  const heading = (label: string, count: number | string, { badge, isClosed = false }: HeadingOptions = {}) => (
     <Box flexDirection="row" alignItems="center" marginBottom={isClosed ? 0 : 1}>
       <Text bold>{label}</Text>
       <Box flexGrow={1}>
@@ -122,13 +114,17 @@ export function kitOf($: EngineInterface, e: RenderInput<'Pane'>) {
       {badge}
     </Box>
   )
-  // Each block sits in its own thin rounded frame, its heading at the top. A fixed
-  // mid grey: the theme's dimmed border all but vanished on the dark theme. On the
-  // desktop a light wash fills it, unless cards inside carry their own
-  const frame = (content: any, isWashed = true) => (
+
+  /**
+   * A block in a thin rounded frame. The border is a fixed mid grey: the theme's dimmed
+   * border all but vanishes on the dark theme. On the desktop a light wash fills it,
+   * unless `isWashed` is false because the cards inside carry their own.
+   */
+  const frame = (content: RenderChildren, { isWashed = true }: { isWashed?: boolean } = {}) => (
     <Box flexDirection="column" borderStyle="round" borderColor={MUTED} backgroundColor={Svg && isWashed ? WASH : undefined} paddingX={FRAME_PAD} paddingY={air(1)} marginBottom={1} overflow="hidden">
       {content}
     </Box>
   )
+
   return { Box, Text, Button, Svg, Markdown, air, logo, brand, turnTag, turnCounts, legend, heading, frame }
 }

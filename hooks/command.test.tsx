@@ -1,6 +1,8 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
-import { POLL_MS } from './load'
+import { POLL_MS } from './config'
+import { deferred, fakeRepo, mountPane, runCommand, startSession } from './fake-repo.test.helpers'
+import type { On, TestEngine } from './fake-repo.test.helpers'
 
 // The runner's real timers, which the engine's types leave out (their lib is es2023 alone)
 declare function setTimeout(callback: (...args: unknown[]) => void, ms: number): number
@@ -8,30 +10,17 @@ declare function clearTimeout(timer: number | undefined): void
 
 // What /spec-manager <module> answers: an ambiguous fragment, a module made since the last
 // look, "all" with a single module
-// `beforeList` lets a test hold a listing where it wants
-const fakeRepo = (on: any, modules: string[], beforeList: (path: string) => Promise<void> | void = () => undefined) => {
-  const clock = mock.clock(on)
-  mock.store(on)
-  on('session.cwd', () => ({ value: '/repo' }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({
-    value: e.path === '/repo/.git' || modules.some(m => e.path === `/repo/packages/${m}/openspec`),
-  }))
-  on('fs.list', async (_: unknown, e: { path: string }) => {
-    await beforeList(e.path)
-    const names =
-      e.path === '/repo' ? ['.git', 'packages'] : e.path === '/repo/packages' ? [...modules] : modules.some(m => e.path === `/repo/packages/${m}`) ? ['openspec'] : []
-    return { value: names.map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })) }
-  })
-  on('fs.read', () => ({ deny: 'ENOENT' }))
-  on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
-    const stdout = JSON.stringify({ changes: [], specs: [] })
-    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  on('command.register', () => ({ value: { command: 'spec-manager' } }))
-  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  return clock
-}
+// `modules` is read at each call, so a test can add one mid-session; `beforeList` lets a
+// test hold a listing where it wants
+const fakeModules = (on: On, modules: string[], beforeList?: (path: string) => Promise<void> | void) =>
+  fakeRepo(on, {
+    tree: () => ({
+      '/repo': ['.git', 'packages'],
+      '/repo/packages': [...modules],
+      ...Object.fromEntries(modules.map(m => [`/repo/packages/${m}`, ['openspec']])),
+    }),
+    beforeList,
+  }).clock
 
 // Waits for a point the plugin should reach, at most a second, its timer cleared after
 const reach = async (point: Promise<void>, what: string) => {
@@ -47,8 +36,8 @@ const reach = async (point: Promise<void>, what: string) => {
 // a module by the name in its header, 'the only module' (a module's view with no header,
 // as a repository of one module draws it). Anything else fails the test. (Every
 // /spec-manager opens the pane, whatever it picks: what it shows is what changes)
-const shownModule = async ($: any) => {
-  const ui = await $.ui.mount({ plugin: 'spec-manager', surface: 'desktop', component: 'Pane', requestId: 'spec-manager', props: { title: 'Spec Manager', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+const shownModule = async ($: TestEngine) => {
+  const ui = await mountPane($)
   try {
     if (await ui.find({ type: 'Text', text: /^MODULES$/ })) return 'overview'
     const header = (await ui.find({ type: 'Text', text: /^packages\/\S+ · \d+ other modules?$/ }))?.text
@@ -59,11 +48,10 @@ const shownModule = async ($: any) => {
     await ui.unmount()
   }
 }
-const run = async ($: any, args: string) =>
-  (await $.command.run({ command: 'spec-manager', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })).text
+const run = async ($: TestEngine, args: string) => (await runCommand($, args)).text
 
 test('a fragment in several module names opens none and lists them', async ($, on) => {
-  const clock = fakeRepo(on, ['payments', 'payroll', 'catalogue'])
+  const clock = fakeModules(on, ['payments', 'payroll', 'catalogue'])
   await run($, 'all')
   await clock.settle()
   expect(await run($, 'pay')).toBe('Several modules match "pay": packages/payments, packages/payroll')
@@ -75,7 +63,7 @@ test('a fragment in several module names opens none and lists them', async ($, o
 
 test('a module made since the last look is found by name at once', async ($, on) => {
   const modules = ['paiement', 'catalogue']
-  const clock = fakeRepo(on, modules)
+  const clock = fakeModules(on, modules)
   expect(await run($, 'paiement')).toBe('Showing packages/paiement.')
   // `openspec init` in a new folder half a minute on: the modules found are not due for
   // another search yet, the command looks again for this name
@@ -85,7 +73,7 @@ test('a module made since the last look is found by name at once', async ($, on)
 })
 
 test('a name in no module says so, and lists the modules there are', async ($, on) => {
-  const clock = fakeRepo(on, ['paiement', 'catalogue'])
+  const clock = fakeModules(on, ['paiement', 'catalogue'])
   expect(await run($, 'catalogue')).toBe('Showing packages/catalogue.')
   await clock.settle()
   expect(await run($, 'billing')).toBe('No OpenSpec module matches "billing". Modules: packages/paiement, packages/catalogue')
@@ -94,23 +82,20 @@ test('a name in no module says so, and lists the modules there are', async ($, o
 })
 
 test('"all" with several modules shows the overview', async ($, on) => {
-  fakeRepo(on, ['paiement', 'catalogue'])
+  fakeModules(on, ['paiement', 'catalogue'])
   expect(await run($, 'paiement')).toBe('Showing packages/paiement.')
   expect(await run($, 'all')).toBe('Showing every OpenSpec module.')
   expect(await shownModule($)).toBe('overview')
 })
 
 test('"all" with a single module says it shows that module', async ($, on) => {
-  fakeRepo(on, ['paiement'])
+  fakeModules(on, ['paiement'])
   expect(await run($, 'all')).toBe('Showing packages/paiement.')
   expect(await shownModule($)).toBe('the only module')
 })
 
 test('when the search itself fails, the command says why rather than "no match"', async ($, on) => {
-  mock.clock(on)
-  mock.store(on)
-  on('session.cwd', () => ({ deny: 'no working directory' }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  fakeRepo(on, { tree: {}, cwd: () => ({ deny: 'no working directory' }) })
   const answer = await run($, 'paiement')
   expect(answer).toContain('no working directory')
   expect(answer).not.toContain('No OpenSpec module matches')
@@ -122,21 +107,19 @@ test('a module made while a poll is under way is still found by name', async ($,
   const modules = ['paiement', 'catalogue']
   // Once armed, the poll's look at paiement's files holds until the test lets it go
   let isArmed = false
-  let held: () => void = () => undefined
-  const isHeld = new Promise<void>(resolve => (held = resolve))
-  let release: () => void = () => undefined
-  const released = new Promise<void>(resolve => (release = resolve))
-  const clock = fakeRepo(on, modules, async path => {
+  const held = deferred()
+  const released = deferred()
+  const clock = fakeModules(on, modules, async path => {
     if (isArmed && path === '/repo/packages/paiement/openspec') {
       isArmed = false
-      held()
-      await released
+      held.resolve()
+      await released.promise
     }
   })
 
-  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await startSession($)
   // Nothing is read before /spec-manager: the command starts the pane and its polling
-  await $.command.run({ command: 'spec-manager', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
+  await runCommand($)
   await clock.settle()
   // auth made, and the next poll caught mid-read
   modules.push('auth')
@@ -145,7 +128,7 @@ test('a module made while a poll is under way is still found by name', async ($,
   // The held poll is let go whatever happens, so a failure here reads as itself
   let answer: Promise<unknown> = Promise.resolve()
   try {
-    await reach(isHeld, 'the poll held mid-read')
+    await reach(held.promise, 'the poll held mid-read')
     let isAnswered = false
     answer = run($, 'auth').then(text => {
       isAnswered = true
@@ -155,7 +138,7 @@ test('a module made while a poll is under way is still found by name', async ($,
     await new Promise(resolve => setTimeout(resolve, 200))
     expect(isAnswered).toBe(false)
   } finally {
-    release()
+    released.resolve()
   }
   // Both awaited together: a command that failed reads as this test's failure
   const [, text] = await Promise.all([polling, answer])
@@ -163,12 +146,12 @@ test('a module made while a poll is under way is still found by name', async ($,
 })
 
 test('a name that is a module\'s whole name opens it, even inside another\'s', async ($, on) => {
-  fakeRepo(on, ['pay', 'payments'])
+  fakeModules(on, ['pay', 'payments'])
   expect(await run($, 'pay')).toBe('Showing packages/pay.')
 })
 
 test('with no module in the repository, any name or "all" says there is none', async ($, on) => {
-  fakeRepo(on, [])
+  fakeModules(on, [])
   expect(await run($, 'paiement')).toBe('No OpenSpec module in this repository (no openspec/ folder).')
   expect(await run($, 'all')).toBe('No OpenSpec module in this repository (no openspec/ folder).')
 })

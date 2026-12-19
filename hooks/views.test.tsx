@@ -1,6 +1,8 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
-import { DISCOVER_EVERY_MS, POLL_MS } from './load'
+import { DISCOVER_EVERY_MS, POLL_MS } from './config'
+import { fakeRepo, file, mountPane, never, ran, runCommand } from './fake-repo.test.helpers'
+import type { FakeTree, On } from './fake-repo.test.helpers'
 import { turnSvg } from './loader'
 
 // What the pages draw that no other file checks: the loading states, the archive past
@@ -8,13 +10,12 @@ import { turnSvg } from './loader'
 // is still planning
 
 // The overview's repository: two OpenSpec modules, two levels down; a third may appear
-const DIRS: Record<string, [string, 'dir' | 'file'][]> = {
-  '/repo': [['.git', 'dir'], ['packages', 'dir'], ['README.md', 'file']],
-  '/repo/packages': [['paiement', 'dir'], ['catalogue', 'dir']],
-  '/repo/packages/paiement': [['openspec', 'dir'], ['src', 'dir']],
-  '/repo/packages/catalogue': [['openspec', 'dir']],
+const DIRS: FakeTree = {
+  '/repo': ['.git', 'packages', file('README.md')],
+  '/repo/packages': ['paiement', 'catalogue'],
+  '/repo/packages/paiement': ['openspec', 'src'],
+  '/repo/packages/catalogue': ['openspec'],
 }
-const EXISTING = new Set(['/repo/.git', '/repo/packages/paiement/openspec', '/repo/packages/catalogue/openspec'])
 
 const OPENSPEC: Record<string, Record<string, unknown>> = {
   '/repo/packages/paiement': {
@@ -41,40 +42,18 @@ const OPENSPEC: Record<string, Record<string, unknown>> = {
   },
 }
 
-// Every command but openspec refused and kept: the pane runs openspec alone, git included
-// `gate.isHeld(folder)`: openspec has not answered yet in that folder
-const fakeRepo = (on: any, gate = { isHeld: (_cwd: string) => false }, archived: string[] = []) => {
-  const unexpected: string[][] = []
-  const clock = mock.clock(on)
-  mock.store(on)
-  // A hook beneath the plugins answers a call on $ with { value } (or refuses it with { deny })
-  on('session.cwd', () => ({ value: '/repo' }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: EXISTING.has(e.path) }))
-  on('fs.list', (_: unknown, e: { path: string }) => ({
-    value: (DIRS[e.path] ?? []).map(([name, kind]) => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })),
-  }))
-  on('fs.read', () => ({ deny: 'ENOENT' }))
-  on('process.run', (_: unknown, e: { argv: readonly string[]; init?: { cwd?: string } }) => {
-    if (gate.isHeld(e.init?.cwd ?? '')) return new Promise(() => {})
-    if (e.argv[0] !== 'openspec') {
-      unexpected.push([...e.argv])
-      return { deny: `not openspec: ${e.argv[0]}` }
-    }
-    const [, verb, flag] = e.argv
-    const answers = OPENSPEC[e.init?.cwd ?? ''] ?? {}
-    const body = flag === '--specs' ? { specs: [] } : flag === '--archived' ? { changes: archived.map(name => ({ name })) } : answers[verb ?? '']
-    return { value: { exitCode: 0, stdout: JSON.stringify(body ?? { changes: [] }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+// `gate.isHeld(folder)`: openspec has not answered yet in that folder. `archived`: the
+// changes openspec lists as archived, in every module
+const fakeModules = (on: On, gate = { isHeld: (_cwd: string) => false }, archived: string[] = []) =>
+  fakeRepo(on, {
+    tree: DIRS,
+    openspec: ({ command, cwd }) => {
+      if (gate.isHeld(cwd)) return never()
+      if (command === 'specs') return ran({ specs: [] })
+      if (command === 'archived') return ran({ changes: archived.map(name => ({ name })) })
+      return ran(OPENSPEC[cwd]?.[command] ?? { changes: [] })
+    },
   })
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  return { unexpected, clock }
-}
-
-const runCommand = ($: any, args: string) =>
-  $.command.run({ command: 'spec-manager', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
-
-const PANE = { component: 'Pane', requestId: 'spec-manager' } as const
-const props = { title: 'OpenSpec', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as const
-
 
 // The pane in reading order, as a reader goes through it: each text, each picture by
 // what it says ("[YOU]"), and the pictures themselves, in order
@@ -95,32 +74,30 @@ const read = async (ui: any) => {
   walk((await ui.find({ type: 'Box' })) ?? (await ui.find({ type: 'Text' })))
   return { text: words.join(''), words, pictures }
 }
-const mount = ($: any, surface: 'terminal' | 'desktop' = 'desktop') => $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
 
 test('before openspec first answers, the pane says it is loading, and nothing more', async ($, on) => {
-  fakeRepo(on, { isHeld: () => true })
+  fakeModules(on, { isHeld: () => true })
   void runCommand($, 'all')
-  const ui = await mount($)
+  const ui = await mountPane($)
   expect((await read(ui)).text).toBe('Loading…')
   await ui.unmount()
 })
 
 test('a module found by the periodic search, opened while openspec still reads it, says it is loading', { timeoutMs: 20000 }, async ($, on) => {
   const held = new Set<string>()
-  const { clock } = fakeRepo(on, { isHeld: cwd => held.has(cwd) })
+  const { clock } = fakeModules(on, { isHeld: cwd => held.has(cwd) })
   await runCommand($, 'all')
   // A third module appears; openspec takes its time in it
   const NEW = '/repo/packages/livraison'
-  DIRS['/repo/packages']!.push(['livraison', 'dir'])
-  DIRS[NEW] = [['openspec', 'dir']]
-  EXISTING.add(`${NEW}/openspec`)
+  DIRS['/repo/packages']!.push('livraison')
+  DIRS[NEW] = ['openspec']
   held.add(NEW)
   try {
     // The search every 5 minutes finds it; its first read does not come back
     await clock.advance(DISCOVER_EVERY_MS + POLL_MS)
     await clock.settle()
     void runCommand($, 'livraison')
-    const ui = await mount($)
+    const ui = await mountPane($)
     let text = ''
     for (let i = 0; i < 20 && !text.includes('Loading'); i++) text = (await read(ui)).text
     // Named by its folder, not yet among the modules listed; never a dead end
@@ -132,14 +109,13 @@ test('a module found by the periodic search, opened while openspec still reads i
   } finally {
     DIRS['/repo/packages']!.pop()
     delete DIRS[NEW]
-    EXISTING.delete(`${NEW}/openspec`)
   }
 })
 
 test('the archive shows its first names, then how many more, once opened', async ($, on) => {
-  fakeRepo(on, undefined, ['add-a', 'add-b', 'add-c', 'add-d', 'add-e'])
+  fakeModules(on, undefined, ['add-a', 'add-b', 'add-c', 'add-d', 'add-e'])
   await runCommand($, 'paiement')
-  const ui = await mount($)
+  const ui = await mountPane($)
   // Closed: the heading and the count alone
   expect((await read(ui)).text).toContain('ARCHIVED 5')
   expect((await read(ui)).text).not.toContain('add-a')
@@ -152,9 +128,9 @@ test('the archive shows its first names, then how many more, once opened', async
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`on the ${surface}, the help's Marks tab shows each mark as the pane draws it`, async ($, on) => {
-    fakeRepo(on)
+    fakeModules(on)
     await runCommand($, 'paiement')
-    const ui = await mount($, surface)
+    const ui = await mountPane($, { surface })
     await ui.press({ key: 'help:open' })
     await ui.press({ key: 'help-tab:marks' })
     const { text, pictures } = await read(ui)
@@ -181,9 +157,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
 }
 
 test("the overview counts yours, then the AI's, and tags each change, its loader its own", async ($, on) => {
-  fakeRepo(on)
+  fakeModules(on)
   await runCommand($, 'all')
-  const ui = await mount($)
+  const ui = await mountPane($)
   const { text, pictures } = await read(ui)
   // Two modules; one change waits on you, two on the AI: yours first
   expect(text).toContain('MODULES 21 [YOU]  2 [AI]IN PROGRESS')
@@ -202,9 +178,9 @@ test("the overview counts yours, then the AI's, and tags each change, its loader
 })
 
 test('a count at zero draws no tag: a module whose changes all wait on the AI', async ($, on) => {
-  fakeRepo(on)
+  fakeModules(on)
   await runCommand($, 'paiement')
-  const ui = await mount($)
+  const ui = await mountPane($)
   const { text } = await read(ui)
   expect(text).toContain('CHANGES 22 [AI][AI]pay-v2')
   expect(text).not.toContain('[YOU]')
@@ -213,9 +189,9 @@ test('a count at zero draws no tag: a module whose changes all wait on the AI', 
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`on the ${surface}, a change the AI is still planning: its tag, its step, what it does next, nothing waiting on you`, async ($, on) => {
-    fakeRepo(on)
+    fakeModules(on)
     await runCommand($, 'paiement')
-    const ui = await mount($, surface)
+    const ui = await mountPane($, { surface })
     const { text } = await read(ui)
     const planning = text.slice(text.indexOf('pay-later'))
     if (surface === 'desktop') expect(text).toContain('[AI]pay-later')
@@ -226,3 +202,50 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 }
+
+test("the overview's lists keep each element by its module or change, not by its place", async ($, on) => {
+  fakeModules(on)
+  await runCommand($, 'all')
+  const ui = await mountPane($)
+  // Each element found by its key says the module or change of that key
+  const says = async (key: string, ...words: string[]) => {
+    const node = await ui.find({ key })
+    expect(node).toBeTruthy()
+    const { text } = await read({ find: async () => node })
+    for (const word of words) expect(text).toContain(word)
+  }
+  const order = async () => {
+    const { text } = await read(ui)
+    return ['packages/catalogue', 'packages/paiement', 'pay-v2', 'pay-later'].sort((a, b) => text.indexOf(a) - text.indexOf(b))
+  }
+  expect(await order()).toEqual(['packages/catalogue', 'packages/paiement', 'pay-v2', 'pay-later'])
+  const checkKeys = async () => {
+    await says('card:/repo/packages/catalogue', 'packages/catalogue', 'variants')
+    await says('card:/repo/packages/paiement', 'packages/paiement', 'pay-v2', 'pay-later')
+    for (const name of ['variants', 'pay-v2', 'pay-later']) await says(`change:${name}`, name)
+  }
+  await checkKeys()
+  // The order turns over: variants goes back to planning, the AI's turn, and older than
+  // paiement's changes; openspec lists pay-later first
+  const catalogue = structuredClone(OPENSPEC['/repo/packages/catalogue']!)
+  const paiement = structuredClone(OPENSPEC['/repo/packages/paiement']!)
+  try {
+    const list = (OPENSPEC['/repo/packages/catalogue']!.list as any).changes[0]
+    list.lastModified = '2026-10-01T10:00:00Z'
+    ;(OPENSPEC['/repo/packages/catalogue']!.status as any).changes[0].artifactPaths = {}
+    ;(OPENSPEC['/repo/packages/paiement']!.list as any).changes.reverse()
+    // A bare /spec-manager reads every module again
+    await runCommand($, '')
+    let now: string[] = []
+    for (let i = 0; i < 20; i++) {
+      now = await order()
+      if (now[0] === 'packages/paiement') break
+    }
+    expect(now).toEqual(['packages/paiement', 'pay-later', 'pay-v2', 'packages/catalogue'])
+    await checkKeys()
+  } finally {
+    OPENSPEC['/repo/packages/catalogue'] = catalogue
+    OPENSPEC['/repo/packages/paiement'] = paiement
+    await ui.unmount()
+  }
+})

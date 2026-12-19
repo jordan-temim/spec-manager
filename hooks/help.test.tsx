@@ -1,36 +1,29 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
-import { POLL_MS } from './load'
+import { POLL_MS } from './config'
+import { fakeRepo, mountPane, runCommand } from './fake-repo.test.helpers'
+import type { On } from './fake-repo.test.helpers'
 
 // The help page: opened from "? Help" beside the logo, three tabs, and back to the pane
 
 // A repository at /repo holding these modules (the repo top itself by default), none with
 // a change
-const fakeRepo = (on: any, modules = ['/repo']) => {
-  mock.clock(on)
-  mock.store(on)
-  on('session.cwd', () => ({ value: '/repo' }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: ['/repo/.git', ...modules.map(m => `${m}/openspec`)].includes(e.path) }))
-  on('fs.list', (_: unknown, e: { path: string }) => {
-    // A folder's entries: the next step down to each module, a module's openspec/
-    const below = modules.filter(m => m.startsWith(`${e.path}/`)).map(m => m.slice(e.path.length + 1).split('/')[0]!)
-    const names = [...(e.path === '/repo' ? ['.git'] : []), ...new Set(below), ...(modules.includes(e.path) ? ['openspec'] : [])]
-    return { value: names.map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })) }
-  })
-  on('fs.read', () => ({ deny: 'ENOENT' }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ changes: [], specs: [] }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+const fakeModules = (on: On, modules = ['/repo']) => {
+  // Every folder on the way down to a module, the module included
+  const folders = new Set(['/repo', ...modules.flatMap(m => m.split('/').slice(2).map((_, i, parts) => `/repo/${parts.slice(0, i + 1).join('/')}`))])
+  // A folder's entries: the next step down to each module, a module's openspec/
+  const entriesOf = (path: string) => {
+    const below = modules.filter(m => m.startsWith(`${path}/`)).map(m => m.slice(path.length + 1).split('/')[0]!)
+    return [...(path === '/repo' ? ['.git'] : []), ...new Set(below), ...(modules.includes(path) ? ['openspec'] : [])]
+  }
+  fakeRepo(on, { tree: Object.fromEntries([...folders].map(path => [path, entriesOf(path)])) })
 }
-// /spec-manager with these arguments, and the pane as a surface draws it
-const run = ($: any, args = '') => $.command.run({ command: 'spec-manager', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
-const mountPane = ($: any, surface: 'terminal' | 'desktop') =>
-  $.ui.mount({ plugin: 'spec-manager', surface, component: 'Pane', requestId: 'spec-manager', props: { title: 'Spec Manager', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`on the ${surface}, "? Help" opens the help page, its tabs switch, Back returns`, async ($, on) => {
-    fakeRepo(on)
-    await run($)
-    const ui = await mountPane($, surface)
+    fakeModules(on)
+    await runCommand($)
+    const ui = await mountPane($, { surface })
     const shown = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
     try {
       expect(await shown(/^CHANGES$/)).toBe(true)
@@ -67,9 +60,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
 // The number's colour: the terminal's Text colour, the fill of the desktop's picture
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`on the ${surface}, each step of the cycle is numbered in the colour of who takes it`, async ($, on) => {
-    fakeRepo(on)
-    await run($)
-    const ui = await mountPane($, surface)
+    fakeModules(on)
+    await runCommand($)
+    const ui = await mountPane($, { surface })
     try {
       await ui.press({ key: 'help:open' })
       // A step's number: its Text on the terminal; on the desktop the first child of its
@@ -93,9 +86,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
 }
 
 test('/spec-manager closes the help page: the module or overview it asks for shows', async ($, on) => {
-  fakeRepo(on, ['/repo/packages/paiement', '/repo/packages/catalogue'])
-  await run($, 'all')
-  const ui = await mountPane($, 'desktop')
+  fakeModules(on, ['/repo/packages/paiement', '/repo/packages/catalogue'])
+  await runCommand($, 'all')
+  const ui = await mountPane($)
   const shown = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
   try {
     // A module, the other, the overview, each after another view, so a command that kept the
@@ -105,7 +98,7 @@ test('/spec-manager closes the help page: the module or overview it asks for sho
     for (const [args, module] of steps) {
       await ui.press({ key: 'help:open' })
       expect(await shown(/How spec manager works/)).toBe(true)
-      await run($, args)
+      await runCommand($, args)
       expect(await shown(/How spec manager works/)).toBe(false)
       // A module's own view names it (by its path from the repo top) among the others; the
       // overview lists them all
@@ -122,16 +115,16 @@ test('/spec-manager closes the help page: the module or overview it asks for sho
 // The number a picture on the desktop, words on the terminal: the row the same on both
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`on the ${surface}, a step's number stands beside its words, not above them`, async ($, on) => {
-    fakeRepo(on)
-    await run($)
-    const ui = await mountPane($, surface)
+    fakeModules(on)
+    await runCommand($)
+    const ui = await mountPane($, { surface })
     try {
       await ui.press({ key: 'help:open' })
       // The card's row holds the number and the words as two children of its own: grouped in
       // one column, the number would sit above the title
       const step = await ui.find({ key: 'help-step:0' })
       expect(step?.props.flexDirection).toBe('row')
-      expect(step?.children.map((child: { type?: string }) => child.type)).toEqual([surface === 'desktop' ? 'Svg' : 'Text', 'Box'])
+      expect(step?.children.map(child => (child as { type?: string }).type)).toEqual([surface === 'desktop' ? 'Svg' : 'Text', 'Box'])
     } finally {
       await ui.unmount()
     }

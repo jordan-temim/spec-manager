@@ -1,104 +1,117 @@
 export type Progress = { done: number; total: number }
 
-/** A planning document; a skipped one (`skip_specs: true`) counts as done */
+/** A planning document of a change. A document the change skips (`skip_specs: true`)
+ *  counts as done. */
 export type Artifact = { name: string; isDone: boolean; isSkipped?: boolean }
 
-/** A task of tasks.md; where checked or not matters, the field holding it says so */
+/** A task line of tasks.md. `id` is empty when the line carries no number. */
 export type Task = { id: string; text: string }
 
-/** A `## N. Title` section of tasks.md with its checkbox count and every task in it */
-export type Section = { num: string; title: string; tasks: (Task & { isDone: boolean })[] } & Progress
+/** A task as listed under its section, with its checkbox. */
+export type SectionTask = Task & { isDone: boolean }
 
-/** The help page's tabs: the OpenSpec cycle, the pane's marks, the commands */
+/** A numbered `## N. Title` section of tasks.md, with its checkbox counts. */
+export type Section = { num: string; title: string; tasks: SectionTask[] } & Progress
+
+/** The tabs of the help page. */
 export type HelpTab = 'cycle' | 'marks' | 'commands'
 
-/** Whose move it is: you (review, archive) or the AI */
+/** Who takes the next step of a change. */
 export type Turn = 'you' | 'ai'
 
-/** planning: an artifact is missing; review: all written, no task checked yet */
+/**
+ * - planning: a planning document is still missing
+ * - review: every document written, no task checked yet
+ * - implementing: at least one task checked
+ * - ready: every task checked, the change can be archived
+ */
 export type Phase = 'planning' | 'review' | 'implementing' | 'ready'
 
-/** `file`: its spec.md, absolute, to open from the pane */
+/** A spec the change touches. `file` is the absolute path of its spec.md. */
 export type ChangeSpec = { name: string; file: string; requirements: number; scenarios: number }
 
-/** The plan in a few lines, read from the headings of the change's documents */
+/** The plan of a change in a few lines, read from the headings of its documents. */
 export type Digest = {
+  /** First sentence of the proposal's `## Why`. */
   why?: string
   specs: ChangeSpec[]
+  /** Decision titles of design.md (`### D1. Title`). */
   decisions: string[]
-  /** The bullets under `## Open Questions` in design.md */
+  /** Bullets under `## Open Questions` in design.md. */
   openQuestions: string[]
-  /** Each document the digest read, absolute, when it has something in it */
+  /** Absolute path of each document the digest was read from, when it has content. */
   files?: { proposal?: string; design?: string; tasks?: string }
 }
 
 export type Change = {
   name: string
+  /** Task counts as `openspec list` gives them. */
   tasks: Progress
   artifacts: Artifact[]
   sections: Section[]
   digest: Digest
   phase: Phase
-  /** Whose move it is, from the files alone: reviews are not tracked by OpenSpec */
   turn: Turn
-  /** What the AI does next: the nearest unchecked task, or, while planning, the document
-   *  to write (`write <name>`, no id) */
+  /** What the AI does next: the first unchecked task, or while planning the document
+   *  to write (`write <name>`, with no id). */
   aiNext?: Task
-  /** ISO date of the last change to the change's files */
+  /** ISO date of the last edit to the change's files. */
   lastModified?: string
 }
 
+/** A main spec of the module (`openspec/specs/`). */
 export type Spec = { id: string; requirements: number }
 
-export type Root = {
+/** What was read of one module: its changes, and in a full read its specs and archive. */
+export type ModuleData = {
   path: string
   changes: Change[]
   specs: Spec[]
-  /** Most recent archived change names, at most a few */
+  /** The most recent archived change names, at most a few. */
   archived: string[]
   archivedTotal: number
-  /** Read for the overview only: no plan digest, specs or archives yet */
+  /** A light read, for the overview: no digest, specs or archive. */
   isLight?: boolean
-  /** openspec failed in this module: nothing else of it could be read */
+  /** Set when openspec failed in this module: nothing else of it could be read. */
   error?: string
 }
 
-/** One active change as its module's card shows it */
+/** One active change as the overview's module card shows it. */
 export type ChangeLine = {
   name: string
-  /** Index of the current step, and how many steps there are: six with the spec-driven
-   *  documents (proposal … archive), another count with another schema */
+  /** Index of the current step among `steps` (six with the default spec-driven schema). */
   step: number
   steps: number
   turn: Turn
 }
 
-/** A folder holding an openspec/ directory, summed up for the overview */
-export type Module = {
-  /** Path relative to the base (the repo top), or the base's own name */
+/** A module as the overview shows it. */
+export type ModuleSummary = {
+  /** Path relative to the repository top, or the top folder's own name. */
   name: string
   path: string
-  changes: number
-  /** Its changes whose next step is yours, and the AI's */
-  you: number
-  ai: number
-  /** Its active changes */
-  items: ChangeLine[]
-  /** Most recent lastModified among its active changes */
+  changeCount: number
+  /** How many of its changes wait on you, and on the AI. */
+  youCount: number
+  aiCount: number
+  changeLines: ChangeLine[]
+  /** The most recent `lastModified` among its active changes. */
   lastModified?: string
-  /** openspec failed in this module */
   error?: string
 }
 
+/** Everything the pane is drawn from. */
 export type View = {
-  /** The selected module, loaded in full: one root, or none in the overview */
-  roots: Root[]
-  modules: Module[]
-  /** A module's path, or 'all' for the overview */
+  modules: ModuleSummary[]
+  /** A module's path, or 'all' for the overview. */
   selected?: string
+  /** The selected module, read in full; absent in the overview and while loading. */
+  selectedData?: ModuleData
+  /** Set when openspec failed in every module. */
   error?: string
+  /** When the files were last checked. */
   updatedAt?: number
-  /** Ticks every minute so relative times stay fresh */
+  /** Moves every second while the pane is shown, for the countdown and relative times. */
   now?: number
 }
 
@@ -106,9 +119,10 @@ declare module 'claude-code' {
   interface PluginState {
     'spec-manager': {
       view: View
-      /** Blocks opened or closed by a press: task sections by `change:num`, `block:specs`, `block:archived` */
+      /** Blocks the reader opened or closed, by id: a task section
+       *  (`<module>:<change>:<num>`), `block:specs`, `block:archived`. */
       expanded: Record<string, boolean>
-      /** The help page's tab while it is open; '' when the pane shows the modules */
+      /** The help page's open tab, or '' when the pane shows the modules. */
       help: '' | HelpTab
     }
   }

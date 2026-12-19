@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { ago } from './pane'
+import { ago } from './format'
 
 describe('last activity', () => {
   const now = Date.parse('2026-11-08T12:00:00Z')
