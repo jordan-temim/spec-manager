@@ -40,7 +40,7 @@ jobs:
         with:
           node-version: 22
       # Pinned to the oldest version the plugin runs on: 2.1.309 follows $ across the hooks
-      # module's own files (model, load, svg, pane), which older versions refuse
+      # module's own files, which older versions refuse
       - run: npm install --global @anthropic-ai/claude-code@2.1.309
       - run: claude plugin validate .
         env:

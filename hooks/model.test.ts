@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { artifactsFrom, isDocOf, isPlainName, artifactsFromFiles, fileUrl, isNotInstalled, mdHref, mdText, moduleName, clip, parseDesign, parseTasks, partialMatches, resolveModule, settle, specCounts, specName, steps, stripComments, whoseTurn, whyLine } from './model'
+import { parseDesign, parseTasks, specCounts, stripComments, whyLine } from './documents'
+import { clip, fileUrl, mdHref, mdText } from './format'
+import { artifactsFrom, artifactsFromFiles, effectiveSelection, isDocOf, isNotInstalled, isPlainName, moduleName, nextStep, partialMatches, resolveModule, specName, steps } from './model'
 import type { Artifact, Change } from '../types'
 
 const TASKS = `# Tasks
@@ -83,20 +85,20 @@ describe('tasks.md', () => {
 describe('whose turn', () => {
   test('a missing artifact is for the AI to write', () => {
     const artifacts = [{ name: 'proposal', isDone: true }, { name: 'specs', isDone: false }]
-    const turn = whoseTurn(artifacts, { done: 0, total: 0 }, [])
+    const turn = nextStep(artifacts, { done: 0, total: 0 }, [])
     expect(turn.phase).toBe('planning')
     expect(turn.turn).toBe('ai')
     expect(turn.aiNext?.text).toBe('write specs')
   })
 
   test('a plan written with no task in its tasks.md waits for review, not ready', () => {
-    const turn = whoseTurn(ALL_WRITTEN, { done: 0, total: 0 }, [])
+    const turn = nextStep(ALL_WRITTEN, { done: 0, total: 0 }, [])
     expect(turn.phase).toBe('review')
     expect(turn.turn).toBe('you')
   })
 
   test('a fresh plan waits for review', () => {
-    const turn = whoseTurn(ALL_WRITTEN, UNTOUCHED_COUNT, UNTOUCHED.open)
+    const turn = nextStep(ALL_WRITTEN, UNTOUCHED_COUNT, UNTOUCHED.open)
     expect(turn.phase).toBe('review')
     expect(turn.turn).toBe('you')
   })
@@ -105,14 +107,14 @@ describe('whose turn', () => {
   // next task the first one open, whatever its words
   test('tasks under way are the AI to build, the first open one next', () => {
     const { open } = parseTasks(TASKS)
-    const turn = whoseTurn(ALL_WRITTEN, { done: 2, total: 4 }, open)
+    const turn = nextStep(ALL_WRITTEN, { done: 2, total: 4 }, open)
     expect(turn.phase).toBe('implementing')
     expect(turn.turn).toBe('ai')
     expect(turn.aiNext?.id).toBe('2.1')
   })
 
   test('all tasks checked is ready to archive', () => {
-    const turn = whoseTurn(ALL_WRITTEN, { done: 4, total: 4 }, [])
+    const turn = nextStep(ALL_WRITTEN, { done: 4, total: 4 }, [])
     expect(turn.phase).toBe('ready')
     expect(turn.turn).toBe('you')
   })
@@ -295,16 +297,16 @@ describe('modules', () => {
 
 describe('selection', () => {
   test('a single module is shown directly, even one that appeared after the overview was picked', () => {
-    expect(settle('all', ['/repo'])).toBe('/repo')
-    expect(settle(undefined, ['/repo'])).toBe('/repo')
-    expect(settle('/gone', ['/repo'])).toBe('/repo')
+    expect(effectiveSelection('all', ['/repo'])).toBe('/repo')
+    expect(effectiveSelection(undefined, ['/repo'])).toBe('/repo')
+    expect(effectiveSelection('/gone', ['/repo'])).toBe('/repo')
   })
 
   test('with several modules, keeps a known pick and falls back to the overview', () => {
     const paths = ['/repo/a', '/repo/b']
-    expect(settle('/repo/b', paths)).toBe('/repo/b')
-    expect(settle('all', paths)).toBe('all')
-    expect(settle('/gone', paths)).toBe('all')
+    expect(effectiveSelection('/repo/b', paths)).toBe('/repo/b')
+    expect(effectiveSelection('all', paths)).toBe('all')
+    expect(effectiveSelection('/gone', paths)).toBe('all')
   })
 })
 
@@ -328,7 +330,7 @@ describe('skipped documents', () => {
   test('a skipped document counts as done, so the plan is complete', () => {
     const artifacts = artifactsFrom(status)
     expect(artifacts.find(a => a.name === 'specs')).toEqual({ name: 'specs', isDone: true, isSkipped: true })
-    expect(whoseTurn(artifacts, UNTOUCHED_COUNT, UNTOUCHED.open).phase).toBe('review')
+    expect(nextStep(artifacts, UNTOUCHED_COUNT, UNTOUCHED.open).phase).toBe('review')
     // On the stepper: done, marked skipped, and the current step is past it
     const stepper = steps({ artifacts, phase: 'review' } as Change)
     expect(stepper.find(s => s.name === 'specs')).toEqual({ name: 'specs', state: 'done', isSkipped: true })
@@ -338,7 +340,7 @@ describe('skipped documents', () => {
   test('without openspec status, the documents are read from the change folder', () => {
     const artifacts = artifactsFromFiles(['proposal.md', 'specs', '.openspec.yaml'], ['refunds'])
     expect(artifacts.map(a => [a.name, a.isDone])).toEqual([['proposal', true], ['specs', true], ['design', false], ['tasks', false]])
-    const turn = whoseTurn(artifacts, { done: 0, total: 0 }, [])
+    const turn = nextStep(artifacts, { done: 0, total: 0 }, [])
     expect(turn.phase).toBe('planning')
     expect(turn.aiNext?.text).toBe('write design')
   })
@@ -346,7 +348,7 @@ describe('skipped documents', () => {
   test('without openspec status, a folder holding every document is a plan to review', () => {
     const artifacts = artifactsFromFiles(['proposal.md', 'design.md', 'tasks.md', 'specs'], ['refunds'])
     expect(artifacts.every(a => a.isDone)).toBe(true)
-    expect(whoseTurn(artifacts, UNTOUCHED_COUNT, UNTOUCHED.open).phase).toBe('review')
+    expect(nextStep(artifacts, UNTOUCHED_COUNT, UNTOUCHED.open).phase).toBe('review')
   })
 
   test('without a verdict from openspec, a document is done when its files exist', () => {
@@ -413,7 +415,7 @@ describe('openspec status without paths', () => {
   test('verdicts alone still list the documents', () => {
     const artifacts = artifactsFrom({ artifacts: [{ id: 'proposal', status: 'done' }, { id: 'design', status: 'ready' }] })
     expect(artifacts).toEqual([{ name: 'proposal', isDone: true }, { name: 'design', isDone: false }])
-    expect(whoseTurn(artifacts, { done: 0, total: 0 }, []).phase).toBe('planning')
+    expect(nextStep(artifacts, { done: 0, total: 0 }, []).phase).toBe('planning')
   })
 
   test('paths for some documents only: the verdicts keep the cycle in order', () => {
@@ -422,7 +424,7 @@ describe('openspec status without paths', () => {
       artifactPaths: { proposal: { existingOutputPaths: ['proposal.md'] }, tasks: { existingOutputPaths: ['tasks.md'] } },
     }
     expect(artifactsFrom(one).map(a => a.name)).toEqual(['proposal', 'specs', 'design', 'tasks'])
-    expect(whoseTurn(artifactsFrom(one), { done: 0, total: 0 }, []).aiNext?.text).toBe('write design')
+    expect(nextStep(artifactsFrom(one), { done: 0, total: 0 }, []).aiNext?.text).toBe('write design')
   })
 
   test('neither paths nor verdicts: nothing, so the change folder is read instead', () => {

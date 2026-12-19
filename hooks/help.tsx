@@ -1,53 +1,58 @@
-// The help page, as in live-review: the OpenSpec cycle, each step numbered in the colour
-// of who takes it; what each mark of the pane means; the commands
+// The help page: the OpenSpec cycle, each step numbered in the colour of who takes it;
+// what each mark of the pane means; the commands.
 
 import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderChildren } from 'claude-code'
 
+import { POLL_MS } from './config'
 import type { Kit } from './kit'
-import { POLL_MS } from './load'
 import { BAR_H, BAR_W, CLAY, MUTED, NUMBER_D, WASH, barSvg, numberSvg, turnColor } from './svg'
 import type { HelpTab, Turn } from '../types'
 
-// The same state as pane.tsx's: the state scan reads the atoms a file writes in its own consts
+// Every file that reads or writes a piece of state declares its atom itself: the
+// validator only follows atoms declared in the file's own consts
 const help = atom({ plugin: 'spec-manager', key: 'help' } as const, '' as '' | HelpTab)
 
-const HELP_TABS: readonly (readonly [HelpTab, string])[] = [
-  ['cycle', 'The cycle'],
-  ['marks', 'Marks'],
-  ['commands', 'Commands'],
-]
-// Every OpenSpec step, in order: who takes it, its name, what it does, whether it may be
-// skipped. Reviewing is no command: the pane reads it from the files, all written and
-// no task checked
-const HELP_CYCLE: readonly (readonly [Turn, string, string, boolean])[] = [
-  ['you', '/openspec-explore', 'Think it through with the AI first: nothing is written.', true],
-  ['ai', '/openspec-propose', 'The AI writes the proposal, the specs, the design and the tasks.', false],
-  ['you', 'You review the plan', 'Open questions first; the pane shows it all.', false],
-  ['ai', '/openspec-update-change', 'The AI revises the plan as your review asks, and keeps it coherent.', true],
-  ['ai', '/openspec-apply-change', 'The AI builds and checks the tasks off; the green bar moves.', false],
-  ['ai', '/openspec-sync-specs', "The change's specs merged into the module's, without archiving.", true],
-  ['you', '/openspec-archive-change', "Every task checked: you close the change, its specs join the module's.", false],
-]
-const HELP_COMMANDS: readonly (readonly [string, string])[] = [
-  ['/spec-manager', 'Opens the pane, or brings it back'],
-  ['/spec-manager <module>', 'Opens one module, by its name or the end of its path'],
-  ['/spec-manager all', 'Back to every module'],
+const MARK_W = 7 // the column a mark is drawn in, before its meaning
+const COMMAND_W = 23 // the column a command is written in, before what it does
+
+const HELP_TABS: readonly { tab: HelpTab; label: string }[] = [
+  { tab: 'cycle', label: 'The cycle' },
+  { tab: 'marks', label: 'Marks' },
+  { tab: 'commands', label: 'Commands' },
 ]
 
-// The help page in place of the pane's own: a way back, the tabs, the open tab's body
+/** Every step of the OpenSpec cycle, in order. Reviewing runs no command: the pane tells
+ *  it from the files, all written and no task checked. */
+const HELP_CYCLE: readonly { turn: Turn; title: string; text: string; isOptional: boolean }[] = [
+  { turn: 'you', title: '/openspec-explore', text: 'Think it through with the AI first: nothing is written.', isOptional: true },
+  { turn: 'ai', title: '/openspec-propose', text: 'The AI writes the proposal, the specs, the design and the tasks.', isOptional: false },
+  { turn: 'you', title: 'You review the plan', text: 'Open questions first; the pane shows it all.', isOptional: false },
+  { turn: 'ai', title: '/openspec-update-change', text: 'The AI revises the plan as your review asks, and keeps it coherent.', isOptional: true },
+  { turn: 'ai', title: '/openspec-apply-change', text: 'The AI builds and checks the tasks off; the green bar moves.', isOptional: false },
+  { turn: 'ai', title: '/openspec-sync-specs', text: "The change's specs merged into the module's, without archiving.", isOptional: true },
+  { turn: 'you', title: '/openspec-archive-change', text: "Every task checked: you close the change, its specs join the module's.", isOptional: false },
+]
+
+const HELP_COMMANDS: readonly { command: string; text: string }[] = [
+  { command: '/spec-manager', text: 'Opens the pane, or brings it back' },
+  { command: '/spec-manager <module>', text: 'Opens one module, by its name or the end of its path' },
+  { command: '/spec-manager all', text: 'Back to every module' },
+]
+
+/** The help page, in place of the pane's own: a way back, the tabs, the open tab. */
 export function helpPage($: EngineInterface, kit: Kit, tab: HelpTab) {
   const { Box, Text, Button, Svg, Markdown, air, logo, turnTag } = kit
-  // Its pieces side by side, each a child of the row: grouped in one, they would stack
+  // Each piece is its own child of the row: grouped in one element, they would stack
   const card = (key: string, ...content: RenderChildren[]) => (
     <Box key={key} flexDirection="row" columnGap={1} borderStyle={Svg ? 'round' : undefined} borderColor={MUTED} backgroundColor={Svg ? WASH : undefined} paddingX={Svg ? 1 : 0}>
       {content}
     </Box>
   )
-  // A mark as the pane draws it, then what it means
-  const mark = (key: string, drawn: any, meaning: string) => (
+  /** A mark as the pane draws it, then what it means. */
+  const mark = (key: string, drawn: RenderChildren, meaning: string) => (
     <Box key={`help-mark:${key}`} flexDirection="row" columnGap={1}>
-      <Box width={7} flexShrink={0}>
+      <Box width={MARK_W} flexShrink={0}>
         {drawn}
       </Box>
       <Box flexShrink={1} minWidth={0}>
@@ -58,7 +63,7 @@ export function helpPage($: EngineInterface, kit: Kit, tab: HelpTab) {
   const body = {
     cycle: (
       <Box flexDirection="column" gap={air(1)}>
-        {HELP_CYCLE.map(([turn, title, text, isOptional], i) =>
+        {HELP_CYCLE.map(({ turn, title, text, isOptional }, i) =>
           card(
             `help-step:${i}`,
             Svg ? (
@@ -100,9 +105,9 @@ export function helpPage($: EngineInterface, kit: Kit, tab: HelpTab) {
     commands: (
       <Box flexDirection="column" gap={air(1)}>
         <Box flexDirection="column">
-          {HELP_COMMANDS.map(([command, text]) => (
+          {HELP_COMMANDS.map(({ command, text }) => (
             <Box key={`help-command:${command}`} flexDirection="row" columnGap={1}>
-              <Box width={23} flexShrink={0}>
+              <Box width={COMMAND_W} flexShrink={0}>
                 <Text bold>{command}</Text>
               </Box>
               <Box flexShrink={1} minWidth={0}>
@@ -119,13 +124,12 @@ export function helpPage($: EngineInterface, kit: Kit, tab: HelpTab) {
     <Box flexDirection="column" gap={1}>
       <Box flexDirection="row" alignItems="center" columnGap={1}>
         <Button key="help:back" label="← Back" variant="secondary" onPress={() => update($, help, () => '')} />
-        {/* In plain text: terracotta is the AI's, blue yours */}
         <Text bold>How spec manager works</Text>
         {logo}
       </Box>
-      {/* The tabs: the one open at full strength, the others dimmed */}
+      {/* The open tab at full strength, the others dimmed */}
       <Box flexDirection="row" columnGap={2} flexWrap="wrap">
-        {HELP_TABS.map(([name, label]) => (
+        {HELP_TABS.map(({ tab: name, label }) => (
           <Button key={`help-tab:${name}`} label={label} plain dimColor={name !== tab} onPress={() => update($, help, () => name)} />
         ))}
       </Box>

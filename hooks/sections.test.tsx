@@ -1,6 +1,8 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
-import { POLL_MS } from './load'
+import { POLL_MS } from './config'
+import { fakeRepo, file, mountPane, ran, runCommand } from './fake-repo.test.helpers'
+import type { On, TestEngine } from './fake-repo.test.helpers'
 
 // One module, one change half-way through: section 1 done, 2 under way, 3 not started
 const MODULE = '/repo/packages/paiement'
@@ -20,50 +22,34 @@ const TASKS = `## 1. Data
 - [ ] 3.1 Refund button
 `
 
-// The change's tasks.md; openspec's counts follow from it
-const fakeRepo = (on: any, tasks = TASKS) => {
+// The paths every status names, the same for each change
+const PATHS = Object.fromEntries(['proposal', 'specs', 'design', 'tasks'].map(n => [n, { existingOutputPaths: [`${n}.md`] }]))
+
+// The change's tasks.md; openspec's counts follow from it. The change folder lists
+// tasks.md: only a document found there is read
+const fakeChange = (on: On, tasks = TASKS) => {
   const completedTasks = (tasks.match(/- \[x\]/g) ?? []).length
   const totalTasks = (tasks.match(/- \[[ x]\]/g) ?? []).length
-  mock.clock(on)
-  mock.store(on)
-  on('session.cwd', () => ({ value: '/repo' }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: ['/repo/.git', `${MODULE}/openspec`].includes(e.path) }))
-  on('fs.list', (_: unknown, e: { path: string }) => ({
-    value: [
-      ...(e.path === '/repo' ? ['.git', 'packages'] : e.path === '/repo/packages' ? ['paiement'] : e.path === MODULE ? ['openspec'] : []).map(name => ({
-        name,
-        kind: 'dir',
-        size: 0,
-        mtimeMs: 0,
-        isLink: false,
-      })),
-      // The change's tasks.md, found in its folder: only a document found there is read
-      ...(e.path === CHANGE ? [{ name: 'tasks.md', kind: 'file', size: 0, mtimeMs: 0, isLink: false }] : []),
-    ],
-  }))
-  on('fs.read', (_: unknown, e: { path: string }) => (e.path === `${CHANGE}/tasks.md` ? { value: tasks } : { deny: 'ENOENT' }))
-  on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
-    const [cmd, verb, flag] = e.argv
-    const out = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
-    const paths = Object.fromEntries(['proposal', 'specs', 'design', 'tasks'].map(n => [n, { existingOutputPaths: [`${n}.md`] }]))
-    if (verb === 'status') return out(JSON.stringify({ changes: [{ changeName: 'add-refunds', artifactPaths: paths }] }))
-    if (flag === '--specs') return out(JSON.stringify({ specs: [{ id: 'invoices', requirementCount: 4 }, { id: 'payouts', requirementCount: 2 }] }))
-    if (flag === '--archived') return out(JSON.stringify({ changes: [{ name: 'add-invoices' }] }))
-    return out(JSON.stringify({ changes: [{ name: 'add-refunds', completedTasks, totalTasks, lastModified: '2026-10-15T10:00:00Z' }] }))
+  return fakeRepo(on, {
+    tree: { '/repo': ['.git', 'packages'], '/repo/packages': ['paiement'], [MODULE]: ['openspec'], [CHANGE]: [file('tasks.md')] },
+    files: { [`${CHANGE}/tasks.md`]: tasks },
+    openspec: ({ command }) => {
+      if (command === 'status') return ran({ changes: [{ changeName: 'add-refunds', artifactPaths: PATHS }] })
+      if (command === 'specs') return ran({ specs: [{ id: 'invoices', requirementCount: 4 }, { id: 'payouts', requirementCount: 2 }] })
+      if (command === 'archived') return ran({ changes: [{ name: 'add-invoices' }] })
+      return ran({ changes: [{ name: 'add-refunds', completedTasks, totalTasks, lastModified: '2026-10-15T10:00:00Z' }] })
+    },
   })
-  on('ui.open', () => ({ value: { isPlaced: true } }))
 }
 
 // A section's chevron: the module's path, the change, the section's number
 const sectionKey = (num: number) => `section:${MODULE}:add-refunds:${num}`
-const PANE = { component: 'Pane', requestId: 'spec-manager' } as const
-const props = { title: 'Spec Manager', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as const
 
 // The paiement module open on a surface, and whether a text is drawn on it
-const mount = async ($: any, on: any, surface: 'terminal' | 'desktop', tasks = TASKS) => {
-  fakeRepo(on, tasks)
-  await $.command.run({ command: 'spec-manager', args: 'paiement', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
-  const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
+const mount = async ($: TestEngine, on: On, surface: 'terminal' | 'desktop', tasks = TASKS) => {
+  fakeChange(on, tasks)
+  await runCommand($, 'paiement')
+  const ui = await mountPane($, { surface })
   const shown = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
   return { ui, shown }
 }
@@ -128,35 +114,29 @@ for (const surface of ['terminal', 'desktop'] as const) {
 // Two changes, add-refunds above add-payouts; `listed` the ones openspec lists, which a
 // test may shorten between two looks. The changes/ folder lists them too: what it holds is
 // the fingerprint that has the next look run openspec again
-const fakeTwo = (on: any, listed: string[]) => {
+const fakeTwo = (on: On, listed: string[]) => {
+  const changes = `${MODULE}/openspec/changes`
   const tasksOf = (name: string) => (name === 'add-payouts' ? TASKS.replace(/Refund/g, 'Payout') : TASKS)
-  const dir = (name: string) => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })
-  const clock = mock.clock(on)
-  mock.store(on)
-  on('session.cwd', () => ({ value: '/repo' }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: ['/repo/.git', `${MODULE}/openspec`].includes(e.path) }))
-  on('fs.list', (_: unknown, e: { path: string }) => {
-    const changes = `${MODULE}/openspec/changes`
-    const names =
-      e.path === '/repo' ? ['.git', 'packages'] : e.path === '/repo/packages' ? ['paiement'] : e.path === MODULE ? ['openspec'] : e.path === `${MODULE}/openspec` ? ['changes'] : e.path === changes ? listed : []
-    const files = listed.some(name => e.path === `${changes}/${name}`) ? [{ name: 'tasks.md', kind: 'file', size: 0, mtimeMs: 0, isLink: false }] : []
-    return { value: [...names.map(dir), ...files] }
-  })
-  on('fs.read', (_: unknown, e: { path: string }) => {
-    const name = listed.find(n => e.path === `${MODULE}/openspec/changes/${n}/tasks.md`)
-    return name ? { value: tasksOf(name) } : { deny: 'ENOENT' }
-  })
-  on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
-    const [, verb, flag] = e.argv
-    const out = (body: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(body), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
-    const paths = Object.fromEntries(['proposal', 'specs', 'design', 'tasks'].map(n => [n, { existingOutputPaths: [`${n}.md`] }]))
-    if (verb === 'status') return out({ changes: listed.map(changeName => ({ changeName, artifactPaths: paths })) })
-    if (flag === '--specs') return out({ specs: [] })
-    if (flag === '--archived') return out({ changes: [] })
-    return out({ changes: listed.map(name => ({ name, completedTasks: 2, totalTasks: 5, lastModified: '2026-10-15T10:00:00Z' })) })
-  })
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  return clock
+  return fakeRepo(on, {
+    tree: () => ({
+      '/repo': ['.git', 'packages'],
+      '/repo/packages': ['paiement'],
+      [MODULE]: ['openspec'],
+      [`${MODULE}/openspec`]: ['changes'],
+      [changes]: listed,
+      ...Object.fromEntries(listed.map(name => [`${changes}/${name}`, [file('tasks.md')]])),
+    }),
+    files: path => {
+      const name = listed.find(n => path === `${changes}/${n}/tasks.md`)
+      return name ? tasksOf(name) : undefined
+    },
+    openspec: ({ command }) => {
+      if (command === 'status') return ran({ changes: listed.map(changeName => ({ changeName, artifactPaths: PATHS })) })
+      if (command === 'specs') return ran({ specs: [] })
+      if (command === 'archived') return ran({ changes: [] })
+      return ran({ changes: listed.map(name => ({ name, completedTasks: 2, totalTasks: 5, lastModified: '2026-10-15T10:00:00Z' })) })
+    },
+  }).clock
 }
 
 // Each change keyed by its module and name: when one above it is archived between two
@@ -165,8 +145,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
   test(`on the ${surface}, a change keeps its own state when one above it is archived`, async ($, on) => {
     const listed = ['add-refunds', 'add-payouts']
     const clock = fakeTwo(on, listed)
-    await $.command.run({ command: 'spec-manager', args: 'paiement', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
-    const ui = await $.ui.mount({ plugin: 'spec-manager', surface, ...PANE, props })
+    await runCommand($, 'paiement')
+    const ui = await mountPane($, { surface })
     const shown = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
     const keyed = async (name: string) => ((await ui.find({ key: `change:${MODULE}:${name}` })) as any)?.text as string | undefined
 
