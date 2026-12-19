@@ -5,7 +5,7 @@ import type { EngineInterface, RenderChildren, RenderElement, RenderInput } from
 
 import { ALL, clip, fileUrl, isNotInstalled, mdHref, mdText, settle, steps } from './model'
 import { POLL_MS, SCAN_MAX_DIRS, refresh, select, sessionOf } from './load'
-import { BAR_H, BAR_W, BLUE, BRAND_H, BRAND_W, CLAY, DOT, GREEN, MUTED, NUMBER_D, RULE_SVG, TAB_H, WASH, actorColor, barSvg, BRAND_SVG, TURN_H, TURN_W, dotsSvg, dotsWidth, numberSvg, stepperSvg, stepperWidth, turnColor, turnSvg } from './svg'
+import { BAR_H, BAR_W, BLUE, BRAND_H, BRAND_W, CLAY, DOT, GREEN, MUTED, NUMBER_D, RULE_SVG, TAB_H, WASH, actorColor, barSvg, BRAND_SVG, TURN_D, dotsSvg, dotsWidth, numberSvg, stepperSvg, stepperWidth, turnColor, turnSvg } from './svg'
 import type { Change, HelpTab, Module, Progress, Task, Turn, View } from '../types'
 
 // The same state as load.ts's: the state scan reads the atoms a file writes in its own consts
@@ -128,7 +128,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>): Pr
   // `seed`: what the tag stands for (a change's name), so each tag's loader keeps its own pace
   const turnTag = (turn: Turn, seed: string) =>
     Svg ? (
-      <Svg source={turnSvg(turn, seed)} alt={turn === 'you' ? 'YOU' : 'AI'} width={TURN_W[turn]} height={TURN_H} isInteractive />
+      <Svg source={turnSvg(turn, seed)} alt={turn === 'you' ? 'YOU' : 'AI'} width={TURN_D} height={TURN_D} isInteractive />
     ) : (
       <Text bold inverse color={turnColor(turn)}>
         {turn === 'you' ? ' YOU ' : ' AI '}

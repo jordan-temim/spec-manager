@@ -56,8 +56,9 @@ export const BRAND_SVG =
   `<text x="50" y="20" font-family="${BRAND_SANS}" font-size="18" letter-spacing="-0.3">` +
   `<tspan font-weight="800" fill="${GREEN}">spec</tspan><tspan dx="5" font-weight="500" fill="${MUTED}">manager</tspan></text></svg>`
 
-// The YOU and AI tags on the desktop: the word in white on the actor's colour, and
-// round it a loader on a faint track of the same colour, running clockwise. Its head
+// The YOU and AI tags on the desktop: a bead of the actor's colour, as the logo's steps
+// are, the word in white inside it, and round it a loader on a faint ring of the same
+// colour, running clockwise from noon. Its head
 // never stops: it goes round at one steady pace. Behind it the tail waits, so a line
 // draws itself; before it closes the loop the tail sets off, gathering speed, and
 // catches the head, wiping the line out; the head goes on and draws the next one from
@@ -66,9 +67,7 @@ export const BRAND_SVG =
 // never move together, nor start their loop at the same place, and each keeps its own
 // source from one drawing of the pane to the next, the frame it is drawn in playing
 // on. Still under reduced motion: the track alone
-export const TURN_H = 22
-const TURN_PAD = 3
-export const TURN_W: Record<Turn, number> = { ai: 32, you: 42 }
+export const TURN_D = 28
 // Lines in one loop of the animation; the head's pace, in hundredths of the outline a
 // second (a turn in four seconds); points drawn along each chase
 export const TURN_LINES = 7
@@ -128,9 +127,11 @@ export const turnKeyframes = (seed: string) => {
   return { seconds: at, steps, from: random() * at }
 }
 export const turnSvg = (turn: Turn, seed = '') => {
-  const w = TURN_W[turn]
+  const c = TURN_D / 2
   const color = turnColor(turn)
-  const ring = `x="1" y="1" width="${w - 2}" height="${TURN_H - 2}" rx="5" fill="none" stroke="${color}" stroke-width="1.5"`
+  // A circle's outline starts at three o'clock and runs clockwise: turned back a quarter,
+  // it starts at noon
+  const ring = `cx="${c}" cy="${c}" r="${c - 1.25}" fill="none" stroke="${color}" stroke-width="1.5" transform="rotate(-90 ${c} ${c})"`
   const { seconds, steps, from } = turnKeyframes(`${turn}:${seed}`)
   // Named after the seed: pictures drawn into one page share their keyframes and classes
   const name = `t${seedOf(`${turn}:${seed}`).toString(36)}`
@@ -138,18 +139,18 @@ export const turnSvg = (turn: Turn, seed = '') => {
     .map(({ at, tail, length }) => `${((at / seconds) * 100).toFixed(3)}%{stroke-dashoffset:${hundredths(-tail)};stroke-dasharray:${length} ${hundredths(100 - length)}}`)
     .join('')
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${TURN_H}" viewBox="0 0 ${w} ${TURN_H}">` +
-    // A rect's outline starts at its top left and runs clockwise: a falling offset pulls
-    // the line along it clockwise. The loop ends where it started, a whole number of
-    // turns on, so it starts over unseen
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${TURN_D}" height="${TURN_D}" viewBox="0 0 ${TURN_D} ${TURN_D}">` +
+    // A falling offset pulls the line along the ring clockwise. The loop ends where it
+    // started, a whole number of turns on, so it starts over unseen
     `<style>@keyframes ${name}{${frames}}` +
     `.${name}{animation:${name} ${seconds.toFixed(2)}s linear infinite;animation-delay:-${from.toFixed(2)}s}` +
     `@media (prefers-reduced-motion: reduce){.spin{display:none}}</style>` +
-    `<rect ${ring} stroke-opacity="0.25"/>` +
-    `<rect class="spin ${name}" ${ring} pathLength="100" stroke-dasharray="0 100"/>` +
-    `<rect x="${TURN_PAD}" y="${TURN_PAD}" width="${w - 2 * TURN_PAD}" height="${TURN_H - 2 * TURN_PAD}" rx="3" fill="${color}"/>` +
-    `<text x="${w / 2}" y="${TURN_H / 2}" text-anchor="middle" dominant-baseline="central" font-family="${BRAND_SANS}" ` +
-    `font-size="11" font-weight="700" fill="#ffffff">${turn === 'you' ? 'YOU' : 'AI'}</text></svg>`
+    `<circle ${ring} stroke-opacity="0.25"/>` +
+    `<circle class="spin ${name}" ${ring} pathLength="100" stroke-dasharray="0 100"/>` +
+    `<circle cx="${c}" cy="${c}" r="${c - 3.5}" fill="${color}"/>` +
+    // Three letters in the bead take a smaller size than two
+    `<text x="${c}" y="${c}" text-anchor="middle" dominant-baseline="central" font-family="${BRAND_SANS}" ` +
+    `font-size="${turn === 'you' ? 9 : 11}" font-weight="800" fill="#ffffff">${turn === 'you' ? 'YOU' : 'AI'}</text></svg>`
   )
 }
 // A step's number on the help page, white in a round of the colour of who takes it

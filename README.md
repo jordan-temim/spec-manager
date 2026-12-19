@@ -115,7 +115,7 @@ Each colour means one thing everywhere in the pane, on light and dark themes ali
 
 The logo tells the same story: a step done in grey, one the AI took in terracotta, the one waiting on you in blue, then *spec* in the spec's green.
 
-On the desktop a loader runs clockwise round each `YOU` and `AI` tag, in the tag's colour: its head goes round at a steady pace and draws a line; before the loop closes the tail sets off, gathers speed and wipes the line where it meets the head, which draws the next one from there, so the start creeps round. Each change has its own rhythm. The move waits on that side. Under reduced motion it stays still.
+On the desktop each `YOU` and `AI` tag is a bead in its colour, as the logo's steps are, with the word inside, and a loader runs clockwise round it from noon: its head goes round at a steady pace and draws a line; before the loop closes the tail sets off, gathers speed and wipes the line where it meets the head, which draws the next one from there, so the start creeps round. Each change has its own rhythm. The move waits on that side. Under reduced motion it stays still.
 
 Only the current step is coloured, and a slow light band sweeps across it (off when the system asks for reduced motion).
 
@@ -202,7 +202,7 @@ The same, as a privacy policy: [Privacy](PRIVACY.md).
 - Stays inside the repository: it follows no symbolic link, neither when looking for modules nor when fingerprinting or reading their files. A module whose `openspec/` or `openspec/changes/` is a symbolic link is neither run nor read, and a change folder that is one is shown from `openspec list` alone. The only files it reads are a change's `proposal.md`, `design.md`, `tasks.md` and `specs/<capability>/spec.md`, found as plain files in the change's own folder: the paths `openspec status` answers are never read.
 - The selected module is read in full (`openspec list`, `status`, `list --specs`, `list --archived`); the others light (`list`, `status`), enough for their cards.
 - Reads `tasks.md`, `proposal.md`, `design.md` and the change's specs by their structure: headings (`## 1. Section`, `### D1.`, `### Requirement:`, `#### Scenario:`), task lines (`- [ ]`), the first sentence under `## Why`, and the bullets under `## Open Questions`.
-- Bars, steppers and dots are SVG on the desktop (exact pixel widths, a light band animated on the current step), and so are the `YOU` / `AI` tags with their loader; the terminal gets a text fallback.
+- Bars, steppers and dots are SVG on the desktop (exact pixel widths, a light band animated on the current step), and so are the `YOU` / `AI` beads with their loader; the terminal gets a text fallback.
 
 ## Development
 

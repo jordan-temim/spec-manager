@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BAR_H, BAR_W, BLUE, BRAND_SVG, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, TURN_H, TURN_LINES, TURN_PACE, TURN_W, barSvg, dotsSvg, dotsWidth, stepperSvg, turnKeyframes, turnLines, turnSvg } from './svg'
+import { BAR_H, BAR_W, BLUE, BRAND_SVG, CLAY, DOT, DOT_GAP, GREEN, MUTED, TODO_FILL, TODO_STROKE, TURN_D, TURN_LINES, TURN_PACE, barSvg, dotsSvg, dotsWidth, stepperSvg, turnKeyframes, turnLines, turnSvg } from './svg'
 
 describe('card dots', () => {
   const dots = (svg: string) => (svg.match(/<rect /g) ?? []).length
@@ -99,14 +99,16 @@ describe('logo', () => {
 })
 
 describe('YOU and AI tags', () => {
-  const arc = (svg: string) => /<rect class="spin [^"]+"[^>]*>/.exec(svg)?.[0] ?? ''
-  test('the word in white on the actor colour, the loader in the same colour', () => {
+  const arc = (svg: string) => /<circle class="spin [^"]+"[^>]*>/.exec(svg)?.[0] ?? ''
+  test('a bead of the actor colour with the word in white, the loader on a ring of the same colour', () => {
     for (const [turn, color, word] of [['ai', CLAY, 'AI'], ['you', BLUE, 'YOU']] as const) {
       const svg = turnSvg(turn)
-      expect(svg).toContain(`width="${TURN_W[turn]}" height="${TURN_H}"`)
-      expect(svg).toContain(`fill="#ffffff">${word}</text>`)
-      expect(svg).toContain(`rx="3" fill="${color}"/>`)
+      expect(svg).toContain(`width="${TURN_D}" height="${TURN_D}"`)
+      expect(svg).toMatch(new RegExp(`fill="#ffffff">${word}</text>`))
+      expect(svg).toContain(`r="${TURN_D / 2 - 3.5}" fill="${color}"/>`)
       expect(arc(svg)).toContain(`stroke="${color}"`)
+      // From noon, clockwise: the circle's outline turned back a quarter
+      expect(arc(svg)).toContain(`transform="rotate(-90 ${TURN_D / 2} ${TURN_D / 2})"`)
     }
   })
   test('a line draws itself clockwise; its tail sets off before the loop closes and wipes it where they meet', () => {
@@ -155,7 +157,7 @@ describe('YOU and AI tags', () => {
     // Straight from point to point: no easing that would stop the head at each one
     expect(svg).toContain(`.${name}{animation:${name} ${seconds.toFixed(2)}s linear infinite;animation-delay:-${from.toFixed(2)}s}`)
     expect(svg).not.toContain('ease')
-    expect(svg).toMatch(/<rect x="1" y="1"[^>]*stroke-opacity="0.25"\/>/)
+    expect(svg).toMatch(/<circle [^>]*stroke-opacity="0.25"\/>/)
   })
   test("each change its own pace, kept from one drawing to the next", () => {
     // The same change, the same source: the frame drawing it is never made anew
