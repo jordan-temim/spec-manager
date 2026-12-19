@@ -89,15 +89,38 @@ const randomFrom = (seed: number) => () => {
 const hundredths = (n: number) => Math.round(n * 100) / 100
 // Each line, in hundredths of the outline: how far the head goes before the tail sets
 // off (55 to 90: never the whole loop), then how much further while the tail catches
-// up (about 25 to 45). The head goes round a whole number of times in the loop, so the
-// loop starts over where it ended
+// up (25 to 60). The head goes round a whole number of times in the loop, so the loop
+// starts over where it ended. A line never goes round within 5 of a whole turn, or the
+// next would start about where it did and the start would seem to stand still
+export const TURN_CREEP = 5
+const creeps = (ahead: number, on: number) => {
+  const left = (ahead + on) % 100
+  return left >= TURN_CREEP && left <= 100 - TURN_CREEP
+}
 export const turnLines = (seed: string) => {
   const random = randomFrom(seedOf(seed))
-  const lines = Array.from({ length: TURN_LINES }, () => ({ ahead: 55 + Math.round(random() * 35), on: 25 + Math.round(random() * 20) }))
-  const travel = lines.reduce((sum, { ahead, on }) => sum + ahead + on, 0)
-  const short = (100 - (travel % 100)) % 100
-  // Shared out in whole hundredths, so the turns come out exact
-  return lines.map((line, i) => ({ ...line, on: line.on + Math.floor(short / TURN_LINES) + (i < short % TURN_LINES ? 1 : 0) }))
+  const lines = Array.from({ length: TURN_LINES }, () => {
+    const ahead = 55 + Math.round(random() * 35)
+    const on = 25 + Math.round(random() * 20)
+    // Past a whole turn by a hair: the chase cut short to leave the start some way on
+    return { ahead, on: creeps(ahead, on) ? on : on - 2 * TURN_CREEP }
+  })
+  // What the loop lacks to a whole number of turns, added to the lines in turn: each
+  // takes a hundredth, or leaps the few that would bring it within 5 of a whole turn.
+  // A round in which none can take any more ends it
+  let short = (100 - (lines.reduce((sum, { ahead, on }) => sum + ahead + on, 0) % 100)) % 100
+  let isTaken = true
+  while (short > 0 && isTaken) {
+    isTaken = false
+    for (const line of lines) {
+      const step = [1, 2 * TURN_CREEP + 1].find(k => k <= short && line.on + k <= 60 && creeps(line.ahead, line.on + k))
+      if (step === undefined || short === 0) continue
+      line.on += step
+      short -= step
+      isTaken = true
+    }
+  }
+  return lines
 }
 // Where the tail stands (the offset, pulled back) and how long the line is, over time,
 // played in straight lines from one point to the next: the head at one pace, the tail
@@ -231,7 +254,7 @@ export const stepperSvg = (list: { name: string; state: StepState; isSkipped?: b
       shine +=
         // Names keyed by position: keyframes are global to a document holding several steppers
         `<style>@keyframes sweep${i}{0%{transform:translateX(${from}px)}70%,100%{transform:translateX(${to}px)}}` +
-        `.shine${i}{animation:sweep${i} ${SHINE_S}s linear infinite;animation-delay:-${from.toFixed(2)}s}` +
+        `.shine${i}{animation:sweep${i} ${SHINE_S}s ease-in-out infinite}` +
         `@media (prefers-reduced-motion: reduce){.shine${i}{display:none}}</style>` +
         `<clipPath id="cur${i}"><polygon points="${points.join(' ')}"/></clipPath>`
     }

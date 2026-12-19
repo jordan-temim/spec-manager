@@ -92,6 +92,34 @@ test('199 of 200 tasks reads 99%, not 100%', async ($, on) => {
   })
 })
 
+// Every YOU / AI tag the pane draws, walked down from its outermost box
+const tagsOf = async (ui: any) => {
+  const pictures: any[] = []
+  const walk = (node: any) => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (node.type === 'Svg') pictures.push(node)
+    walk(node.children ?? node.props?.children)
+  }
+  walk(await ui.find({ type: 'Box' }))
+  return pictures.filter(p => /^(YOU|AI)$/.test(p.props.alt))
+}
+// Each tag on one side: a bead of that side's colour with its word, the loader turning on
+// a ring of the same colour, drawn in a frame that keeps playing; none of the other side
+const expectTags = (tags: any[], word: 'YOU' | 'AI') => {
+  const [color, other] = word === 'YOU' ? ['#378ADD', '#d97757'] : ['#d97757', '#378ADD']
+  expect(tags.length).toBeGreaterThan(0)
+  for (const tag of tags) {
+    const source = tag.props.source as string
+    expect(tag.props.alt).toBe(word)
+    expect(tag.props.isInteractive).toBe(true)
+    expect(source).toMatch(new RegExp(`<circle class="spin t[0-9a-z]+"[^>]*stroke="${color}"`))
+    expect(source).toMatch(new RegExp(`<circle cx="[\\d.]+" cy="[\\d.]+" r="[\\d.]+" fill="${color}"/>`))
+    expect(source).toContain(`fill="#ffffff">${word}</text>`)
+    expect(source).not.toContain(other)
+  }
+}
+
 test("the reader's plan to review waits on the reader, with what to type", async ($, on) => {
   fakeRepo(on, '## 1. Data\n\n- [ ] 1.1 Table\n', { completedTasks: 0, totalTasks: 1 }, ['refunds'])
   await withPane($, async ui => {
@@ -100,24 +128,8 @@ test("the reader's plan to review waits on the reader, with what to type", async
     // The logo stays still; the tag says it, a loader turning round the blue one alone
     const logo = ((await ui.find({ type: 'Svg' })) as any)?.props?.source as string
     expect(logo).toContain('>spec</tspan>')
-    expect(logo).not.toContain('<style>')
-    // Every picture in the pane, walked down from its outermost box
-    const pictures: any[] = []
-    const walk = (node: any) => {
-      if (!node || typeof node !== 'object') return
-      if (Array.isArray(node)) return node.forEach(walk)
-      if (node.type === 'Svg') pictures.push(node)
-      walk(node.children ?? node.props?.children)
-    }
-    walk(await ui.find({ type: 'Box' }))
-    const tags = pictures.filter(p => /^(YOU|AI)$/.test(p.props.alt))
-    expect(tags.length).toBeGreaterThan(0)
-    for (const tag of tags) {
-      expect(tag.props.alt).toBe('YOU')
-      expect(tag.props.source).toContain('class="spin t')
-      expect(tag.props.source).toContain('fill="#ffffff">YOU</text>')
-      expect(tag.props.isInteractive).toBe(true)
-    }
+    expect(logo).not.toMatch(/<style|<animate|<set|animation|class=/)
+    expectTags(await tagsOf(ui), 'YOU')
   })
 })
 
@@ -148,9 +160,15 @@ for (const surface of ['terminal', 'desktop'] as const) {
         expect(await ui.find({ type: 'Text', text: /^2 sections · 3 tasks$/ })).toBeDefined()
         expect(await ui.find({ type: 'Text', text: /^1 Data$/ })).toBeDefined()
         if (surface === 'desktop') {
+          // The AI builds: every tag is the AI's, its loader in terracotta
+          expectTags(await tagsOf(ui), 'AI')
           expect(((await ui.find({ type: 'Markdown', text: /^\*\*Tasks\*\*/ })) as any)?.props?.text).toBe(`**Tasks** [↗](file://${CHANGE}/tasks.md)`)
           expect(await ui.find({ type: 'Markdown', text: /design\.md|proposal\.md|spec\.md/ })).toBe(undefined)
         } else {
+          // No picture on the terminal: the tag is the word in reverse video
+          expect(await tagsOf(ui)).toEqual([])
+          expect(((await ui.find({ type: 'Text', text: /^ AI $/ })) as any)?.props?.inverse).toBe(true)
+          expect(await ui.find({ type: 'Text', text: /^ YOU $/ })).toBe(undefined)
           expect(await ui.find({ type: 'Markdown' })).toBe(undefined)
           expect(await ui.find({ type: 'Text', text: /^Tasks$/ })).toBeDefined()
         }
