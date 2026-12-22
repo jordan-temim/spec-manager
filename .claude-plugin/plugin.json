@@ -1,0 +1,27 @@
+{
+  "name": "spec-manager",
+  "displayName": "Spec Manager",
+  "icon": "./assets/icon.png",
+  "version": "1.0.0",
+  "description": "A live pane showing OpenSpec changes, who does the next step, task progress and specs",
+  "author": {
+    "name": "jordan-temim",
+    "url": "https://github.com/jordan-temim"
+  },
+  "homepage": "https://github.com/jordan-temim/spec-manager#readme",
+  "repository": "https://github.com/jordan-temim/spec-manager",
+  "supportUrl": "https://github.com/jordan-temim/spec-manager/issues",
+  "privacyPolicyUrl": "https://github.com/jordan-temim/spec-manager/blob/main/PRIVACY.md",
+  "network": {
+    "hosts": []
+  },
+  "license": "MIT",
+  "keywords": [
+    "openspec",
+    "specs",
+    "spec-driven",
+    "workflow",
+    "pane"
+  ],
+  "types": "./types/index.d.ts"
+}
