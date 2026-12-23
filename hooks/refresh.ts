@@ -35,7 +35,7 @@ export async function paneOpen($: EngineInterface, otherwise: boolean): Promise<
 }
 
 /**
- * Starts the polling: the files every 15 seconds, and the clock every second. Arming
+ * Starts the polling: the files every 30 seconds, and the clock every second. Arming
  * again replaces the timers rather than adding to them. The timers are in place before
  * the first wait, so two calls at once never both arm.
  * `refreshNow` false when the caller runs the first refresh itself.

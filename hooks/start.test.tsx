@@ -5,7 +5,7 @@ import { fakeRepo, runCommand, startSession } from './fake-repo.test.helpers'
 import type { On } from './fake-repo.test.helpers'
 
 // A session start looks at nothing: /spec-manager starts the pane and its polling, which
-// looks at the files every 15 seconds and searches the tree for modules every 5 minutes
+// looks at the files every 30 seconds and searches the tree for modules every 5 minutes
 
 const MODULE = '/repo/pay'
 
@@ -18,8 +18,8 @@ const fakeModule = (on: On, cwd = '/repo') => {
   return { ...repo, looks, searches }
 }
 
-test('the files every 15 seconds, the tree every 5 minutes', () => {
-  expect(POLL_MS).toBe(15000)
+test('the files every 30 seconds, the tree every 5 minutes', () => {
+  expect(POLL_MS).toBe(30000)
   expect(DISCOVER_EVERY_MS).toBe(300000)
 })
 
@@ -42,7 +42,7 @@ for (const cwd of ['/repo', MODULE, `${MODULE}/sub`]) {
     await clock.settle()
     expect(opened).toEqual(['spec-manager'])
     expect(runs.some(({ argv: [cmd, verb], cwd: at }) => cmd === 'openspec' && verb === 'list' && at === MODULE)).toBe(true)
-    // The poll armed: one more look at the module's files 15 seconds on
+    // The poll armed: one more look at the module's files 30 seconds on
     const first = looks()
     await clock.advance(POLL_MS)
     await clock.settle()
@@ -51,7 +51,7 @@ for (const cwd of ['/repo', MODULE, `${MODULE}/sub`]) {
   })
 }
 
-test('after /spec-manager, a look every 15 seconds and a search every 5 minutes',
+test('after /spec-manager, a look every 30 seconds and a search every 5 minutes',
   // Five minutes of the clock's one-second ticks take real time: more than the default
   // 5 seconds on a busy machine
   { timeoutMs: 20000 },
