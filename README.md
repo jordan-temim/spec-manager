@@ -174,7 +174,7 @@ The same, as a privacy policy: [Privacy](PRIVACY.md).
 
 ## How it works
 
-- Every 15 seconds it fingerprints each module's `openspec/` folder (names and modification times) and runs `openspec` only where files changed. It looks for modules again every 5 minutes. Closing the pane stops it all.
+- Every 30 seconds it fingerprints each module's `openspec/` folder (names and modification times) and runs `openspec` only where files changed. It looks for modules again every 5 minutes. Closing the pane stops it all.
 - The module shown is read in full (`list`, `status`, `list --specs`, `list --archived`); the others only enough for their cards (`list`, `status`).
 - Documents are read by their structure: headings, task lines as OpenSpec counts them, the first sentence under `## Why`, the bullets under `## Open Questions`. Only the first 256 Ki characters of each are gone through, so a file written to slow the reading cannot hold the pane.
 - Bars, steppers and tags are SVG on the desktop; the terminal gets a text fallback.

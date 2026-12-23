@@ -4,13 +4,13 @@ export const PANE = 'spec-manager'
 export const TITLE = 'Spec Manager'
 
 /** The files are checked this often; openspec only runs in a module whose files moved. */
-export const POLL_MS = 15000
+export const POLL_MS = 30000
 /** A session handed over by /clear and taken by no other in this time is let go: its
  *  timers stop. The pane, while shown, takes it within a second; hidden longer, its next
  *  drawing starts a new one, at the cost of a fresh read. */
 export const HANDOVER_MS = 60000
 /** A module where openspec failed is tried again when its files change, else this
- *  often: a failure retried at every check would run openspec every 15 seconds. */
+ *  often: a failure retried at every check would run openspec every 30 seconds. */
 export const RETRY_FAILED_MS = 300000
 /** Walking the tree for modules is the costly part: it is redone this often. */
 export const DISCOVER_EVERY_MS = 300000
