@@ -1,0 +1,188 @@
+# spec-manager's checks, on every pull request and every push to main:
+#   1. validate and test · version bumped with the code · Secret scan
+#   2. Auto-merge if labelled: a pull request labelled "automerge" is merged once every
+#      required check is green, then the run of main that tags and releases is started
+#   3. tag and release, on main
+# Actions are pinned to a commit SHA (the tag in comment), updated by Dependabot; the
+# runner image is pinned too
+name: check
+
+on:
+  pull_request:
+    # labeled: putting the "automerge" label on a pull request runs the checks, which merge
+    # it if everything is green. closed: a merged or closed pull request cancels its run
+    # still in progress (same concurrency group), then does nothing
+    types: [opened, synchronize, reopened, labeled, closed]
+  push:
+    branches: [main]
+  # Started by the auto-merge: a merge made with the workflow's own token starts no push
+  # run, so the run of main that tags and releases is asked for by name
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# On a pull request, a new push (or its merge or closing) cancels the run in progress.
+# On main, runs wait for each other: each tags and releases its own version, which a
+# cancelled run would leave untagged
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  plugin:
+    name: validate and test
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # Pinned to the version the plugin is tested on, the one the README names
+      - run: npm install --global @anthropic-ai/claude-code@2.1.353
+      - run: claude plugin validate .
+        env:
+          DISABLE_AUTOUPDATER: 1
+      # Nothing of the conversation: only the allowed hooks and calls (see the script)
+      - run: claude plugin validate . --json | python3 .github/privacy-check.py
+        env:
+          DISABLE_AUTOUPDATER: 1
+      # The check's own reading of the report, on sample reports
+      - run: python3 .github/privacy-check-test.py
+      # Every command the code runs written out, on the list, openspec's telemetry off,
+      # each with a timeout; then the check's own cases
+      - run: python3 .github/commands-check.py
+      - run: python3 .github/commands-check-unit-test.py
+      - run: python3 .github/commands-check-test.py
+      - run: claude plugin test .
+        env:
+          DISABLE_AUTOUPDATER: 1
+
+  version:
+    # `claude plugin update` only picks up a release whose version moved: any
+    # change to the code must come with a higher version in plugin.json
+    name: version bumped with the code
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Compare with the previous state
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No previous commit to compare with"; exit 0
+          fi
+          changed=$(git diff --name-only "$BASE" HEAD -- hooks types .claude-plugin/plugin.json \
+            | grep -vE '\.test\.tsx?$' || true)
+          if [ -z "$changed" ]; then echo "No plugin code changed"; exit 0; fi
+          version() { git show "$1:.claude-plugin/plugin.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'; }
+          before=$(version "$BASE"); after=$(version HEAD)
+          echo "Changed:"; echo "$changed"; echo "Version: $before -> $after"
+          if [ "$before" = "$after" ]; then
+            echo "::error file=.claude-plugin/plugin.json::The plugin code changed but the version is still $after: bump it, or plugin update will skip this release"
+            exit 1
+          fi
+          highest=$(printf '%s\n%s\n' "$before" "$after" | sort -V | tail -1)
+          if [ "$highest" != "$after" ]; then
+            echo "::error file=.claude-plugin/plugin.json::The version went down ($before -> $after)"
+            exit 1
+          fi
+
+  # secrets scans the whole git history with Gitleaks (CLI image: the official action needs
+  # a license for organisations)
+  secrets:
+    name: Secret scan
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner --exit-code 1
+
+  # automerge merges a pull request labelled "automerge" once this run's checks and every
+  # other required one (CodeQL's) are green. The label is read when the job runs, so a label
+  # added later runs the checks again (the labeled event). Nothing is checked out: no code
+  # of the pull request runs with the write token
+  automerge:
+    name: Auto-merge if labelled
+    needs: [plugin, version, secrets]
+    if: >-
+      success()
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.base.ref == 'main'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write   # to start the run of main that tags and releases
+    steps:
+      - name: Merge if labelled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          read -r draft labelled <<< "$(gh pr view "$PR_NUMBER" --json isDraft,labels \
+            --jq '[(.isDraft | tostring), ([.labels[].name] | index("automerge") != null | tostring)] | join(" ")')"
+          if [ "$labelled" != "true" ] || [ "$draft" = "true" ]; then
+            echo "Not merged: label automerge $labelled, draft $draft." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The required checks run elsewhere too (CodeQL): wait for them, a red one stops here
+          gh pr checks "$PR_NUMBER" --required --watch --fail-fast --interval 20
+          # --match-head-commit: refused if a commit was pushed after the one this run checked
+          gh pr merge "$PR_NUMBER" --merge --delete-branch --match-head-commit "$HEAD_SHA"
+          echo "Pull request #$PR_NUMBER merged." >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run check.yml --ref main
+          echo "Run of main started: tag and release." >> "$GITHUB_STEP_SUMMARY"
+
+  tag:
+    # A git tag and a GitHub release per released version, read from plugin.json;
+    # the release takes the title and body of the commit the tag points to: with a merge,
+    # the pull request's title and description
+    name: tag and release
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [plugin, version, secrets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Tag the version
+        run: |
+          v=$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')
+          echo "V=$v" >> "$GITHUB_ENV"
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+            echo "v$v is already tagged"; exit 0
+          fi
+          git tag "v$v"
+          git push origin "v$v"
+      - name: Release the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "v$V is already released"; exit 0
+          fi
+          git log -1 --format=%b "v$V" > notes.md
+          gh release create "v$V" --verify-tag --title "$(git log -1 --format=%s "v$V")" --notes-file notes.md
