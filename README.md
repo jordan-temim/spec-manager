@@ -71,7 +71,7 @@ A plan to review sums up the change before any code is written:
 
 <p align="center"><img src="https://github.com/jordan-temim/spec-manager/releases/download/v1.0.0/shop-desktop-review.png" alt="A plan to review in the desktop pane: why, specs, decisions, two open questions, tasks per section" /></p>
 
-The tag comes from OpenSpec's files alone. OpenSpec does not say who does a task, so while tasks are checked the AI builds; it records no review either. While `/openspec-apply-change` works on the first task, the change still reads as a plan to review: it moves on once a task is checked. A change that skips its specs (`skip_specs: true` in its `.openspec.yaml`) reads `– specs` in the stepper.
+The tag comes from OpenSpec's files alone. OpenSpec does not say who does a task, so while tasks are checked the AI builds; it records no review either. While `/openspec-apply-change` works on the first task, the change still reads as a plan to review, its `apply` step outlined: it moves on once a task is checked. A change that skips its specs (`skip_specs: true` in its `.openspec.yaml`) reads `– specs` in the stepper.
 
 `SPECS` lists the module's main specs with their requirement count, `ARCHIVED` the three changes archived last. Here, below a change ready to archive, both are closed:
 
@@ -101,14 +101,14 @@ Each colour means one thing everywhere in the pane, on light and dark themes ali
 
 | Colour | Means | Where |
 | --- | --- | --- |
-| Terracotta `#d97757` (Claude's) | the AI | `AI` tag, `▶ AI next`, its task ids and `◦` marks, the current step while the AI holds it |
-| Blue `#378ADD` | you | `YOU` tag, `● Waiting on you`, open questions, the current step while you hold it |
+| Terracotta `#d97757` (Claude's) | the AI | `AI` tag, `▶ AI next`, its task ids and `◦` marks, the current step while the AI holds it, filled |
+| Blue `#378ADD` | you | `YOU` tag, `● Waiting on you`, open questions, the current step while it waits for you, outlined |
 | Meadow green `#5fa83a` | the spec: progress against it | filled bars; a card's frame under the pointer; *spec* in the logo |
 | Grey `#8f8d86` | done | done steps, frames |
 | Outlined pale grey | to come | upcoming steps |
 | See-through grey `#88878010` | a block | behind frames and module cards, on the desktop |
 
-Only the current step is coloured. On the desktop a light band sweeps across it and a loader runs round each `YOU` / `AI` tag; both stop when the system asks for reduced motion.
+Only the current step is coloured: filled while the AI holds it, outlined while it waits on you. On the desktop a light band sweeps across a filled step and a loader runs round each `YOU` / `AI` tag; both stop when the system asks for reduced motion.
 
 ## Requirements
 

@@ -76,11 +76,11 @@ export function overviewPage($: EngineInterface, kit: Kit, { modules, session, c
       </Box>
       <Box flexShrink={0} marginLeft={1}>
         {Svg ? (
-          <Svg source={dotsSvg(line.step, line.steps, turnColor(line.turn))} alt={`step ${line.step + 1} of ${line.steps}`} width={dotsWidth(line.steps)} height={DOT} />
+          <Svg source={dotsSvg(line.step, line.steps, turnColor(line.turn), line.turn === 'you')} alt={`step ${line.step + 1} of ${line.steps}`} width={dotsWidth(line.steps)} height={DOT} />
         ) : (
           <Text>
             <Text dimColor>{'●'.repeat(Math.max(0, line.step))}</Text>
-            <Text bold color={turnColor(line.turn)}>◉</Text>
+            <Text bold color={turnColor(line.turn)}>{line.turn === 'you' ? '◎' : '◉'}</Text>
             <Text dimColor>{'○'.repeat(Math.max(0, line.steps - 1 - line.step))}</Text>
           </Text>
         )}

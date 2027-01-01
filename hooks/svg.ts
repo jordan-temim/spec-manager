@@ -35,12 +35,14 @@ export const DOT = 8
 export const DOT_GAP = 3
 export const dotsWidth = (total: number) => Math.max(0, total * (DOT + DOT_GAP) - DOT_GAP)
 
-/** Done dots grey, the current one in the actor's colour, upcoming ones outlined. */
-export const dotsSvg = (current: number, total: number, currentFill: string) =>
+/** Done dots grey, the current one in the actor's colour, upcoming ones outlined. A step
+ *  waiting on you is outlined in its colour: nothing runs there. */
+export const dotsSvg = (current: number, total: number, currentFill: string, isWaiting = false) =>
   svgOpen(dotsWidth(total), DOT) +
   Array.from({ length: total }, (_, i) => {
     const x = i * (DOT + DOT_GAP)
     if (i < current) return `<rect x="${x}" width="${DOT}" height="${DOT}" rx="2" fill="${MUTED}"/>`
+    if (i === current && isWaiting) return `<rect x="${x + 0.75}" y="0.75" width="${DOT - 1.5}" height="${DOT - 1.5}" rx="2" fill="none" stroke="${currentFill}" stroke-width="1.5"/>`
     if (i === current) return `<rect x="${x}" width="${DOT}" height="${DOT}" rx="2" fill="${currentFill}"/>`
     return `<rect x="${x + 0.5}" y="0.5" width="${DOT - 1}" height="${DOT - 1}" rx="2" fill="none" stroke="${TODO_STROKE}"/>`
   }).join('') +
@@ -112,15 +114,19 @@ export const SHINE_S = 6
 
 export const stepperWidth = (count: number) => count * (TAB_W + 2) + TAB_TIP
 
-export const stepperSvg = (list: Step[], currentFill: string) => {
+/** The current step is filled, with the light band, while the AI holds it; outlined and
+ *  still when it waits on you. */
+export const stepperSvg = (list: Step[], currentFill: string, isWaiting = false) => {
   const width = stepperWidth(list.length)
   let shine = ''
   const tabs = list.map((step, i) => {
     const x = i * (TAB_W + 2)
-    const { text, weight } = TAB_STYLE[step.state]
-    const fill = step.state === 'current' ? currentFill : TAB_STYLE[step.state].fill
+    const isOutlined = isWaiting && step.state === 'current'
+    const { weight } = TAB_STYLE[step.state]
+    const text = isOutlined ? currentFill : TAB_STYLE[step.state].text
+    const fill = isOutlined ? 'none' : step.state === 'current' ? currentFill : TAB_STYLE[step.state].fill
     // An outlined tab is inset by half its stroke, so the outline is not clipped
-    const inset = step.state === 'todo' ? 0.5 : 0
+    const inset = isOutlined ? 0.75 : step.state === 'todo' ? 0.5 : 0
     const left = i === 0 ? x + inset : x
     const points = [
       `${left},${inset}`,
@@ -131,10 +137,12 @@ export const stepperSvg = (list: Step[], currentFill: string) => {
       // The first tab has a straight left edge, the others a notch
       i === 0 ? `${left},${TAB_H / 2}` : `${x + TAB_TIP},${TAB_H / 2}`,
     ]
-    const outline = step.state === 'todo' ? ` stroke="${TODO_STROKE}" stroke-width="1"` : ''
+    const outline = isOutlined
+      ? ` stroke="${currentFill}" stroke-width="1.5"`
+      : step.state === 'todo' ? ` stroke="${TODO_STROKE}" stroke-width="1"` : ''
     // A skipped document reads "– specs": passed, without a file
     const label = `${step.state === 'done' ? (step.isSkipped ? '– ' : '✓ ') : ''}${xml(step.name)}`
-    if (step.state === 'current') {
+    if (step.state === 'current' && !isOutlined) {
       const from = x - SHINE_W
       const to = x + TAB_W + TAB_TIP
       // Keyframes are global to the page, which may hold several steppers: named by position
@@ -145,7 +153,7 @@ export const stepperSvg = (list: Step[], currentFill: string) => {
         `<clipPath id="cur${i}"><polygon points="${points.join(' ')}"/></clipPath>`
     }
     const band =
-      step.state === 'current'
+      step.state === 'current' && !isOutlined
         ? `<g clip-path="url(#cur${i})"><rect class="shine${i}" width="${SHINE_W}" height="${TAB_H}" fill="url(#glow)"/></g>`
         : ''
     return (

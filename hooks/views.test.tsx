@@ -4,6 +4,7 @@ import { DISCOVER_EVERY_MS, POLL_MS } from './config'
 import { fakeRepo, file, mountPane, never, ran, runCommand } from './fake-repo.test.helpers'
 import type { FakeTree, On } from './fake-repo.test.helpers'
 import { turnSvg } from './loader'
+import { BLUE, CLAY, dotsSvg } from './svg'
 
 // What the pages draw that no other file checks: the loading states, the archive past
 // its first names, the help's Marks tab, the overview's tags and counts, a change the AI
@@ -269,4 +270,25 @@ test("the overview's lists keep each element by its module or change, not by its
     OPENSPEC['/repo/packages/paiement'] = paiement
     await ui.unmount()
   }
+})
+
+// The turn has to reach the pictures: without it, a waiting step is drawn filled again
+test('on the desktop, a step waiting for you is drawn outlined and one the AI holds filled, in the overview and in a change', async ($, on) => {
+  fakeModules(on)
+  await runCommand($, 'all')
+  const ui = await mountPane($)
+  const source = async (alt: string) => (await read(ui)).pictures.find(p => p.props.alt === alt)?.props.source as string
+  expect(await source('step 2 of 3')).toBe(dotsSvg(1, 3, BLUE, true))
+  expect(await source('step 5 of 6')).toBe(dotsSvg(4, 6, CLAY))
+
+  await runCommand($, 'catalogue')
+  const waiting = await source('Plan to review')
+  expect(waiting).toContain(`fill="none" stroke="${BLUE}"`)
+  expect(waiting).not.toContain('@keyframes')
+
+  await runCommand($, 'paiement')
+  const building = await source('Implementing')
+  expect(building).toContain(`fill="${CLAY}"`)
+  expect(building).toContain('@keyframes')
+  await ui.unmount()
 })

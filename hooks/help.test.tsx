@@ -39,6 +39,10 @@ for (const surface of ['terminal', 'desktop'] as const) {
       await ui.press({ key: 'help-tab:marks' })
       expect(await shown(/^A task to do: the AI builds them all$/)).toBe(true)
       expect(await shown(/task for you/i)).toBe(false)
+      expect(await shown(/^A step the AI holds$/)).toBe(true)
+      expect(await shown(/^A step waiting on you$/)).toBe(true)
+      // The terminal's symbols: the two the AI's step takes, in a change and in the overview
+      for (const symbol of [/^◐ ◉$/, /^◎$/]) expect(await shown(symbol)).toBe(surface === 'terminal')
       expect(await shown(/^\/openspec-propose$/)).toBe(false)
       // The ↗ is the desktop's alone, as the links it explains
       expect(await shown(/in the Files tab/)).toBe(surface === 'desktop')
