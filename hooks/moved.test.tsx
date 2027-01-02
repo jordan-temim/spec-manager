@@ -740,6 +740,33 @@ test('a state handed over by /clear puts nothing in the pane once the command is
   expect(await drawn($, /shop-change/)).toBeDefined()
 })
 
+// Two /clear within a minute: the first repository's state is taken back while the pane is
+// on the second, where the command is typed next
+test('a state taken back from another repository answers for none of its modules', LONG, async ($, on) => {
+  const { clock, at, runs } = moving(on, ONE_AND_TWO, '/one')
+  await startSession($, '/one')
+  await runCommand($)
+  await clock.settle()
+  const clearIn = async (cwd: string, id: string) => {
+    at.cwd = cwd
+    await $.session.end({ reason: 'clear', sessionId: at.id, resume: { id: at.id } })
+    at.id = id
+  }
+  await clearIn('/two', 'second')
+  await runCommand($)
+  await clock.settle()
+  await clearIn('/one', 'third')
+  // A drawing is enough for the third session to take the first one's state
+  await drawn($, /-change/)
+  await clock.settle()
+  at.cwd = '/two'
+  const before = runs.length
+  const { text } = await runCommand($, 'pay')
+  await clock.settle()
+  expect(text).toBe('No OpenSpec module matches "pay". Modules: shop')
+  expect(runs.slice(before).filter(run => run.cwd.startsWith('/one'))).toEqual([])
+})
+
 // The folder unreadable as the command is typed, then read again: taken for the one it was
 // typed in only in the repository the session started in, and only if it was never seen
 // anywhere else

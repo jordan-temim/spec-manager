@@ -5,8 +5,9 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { PANE, TITLE } from './config'
+import { isSameTyping } from './files'
 import { linkless, oneLine } from './format'
-import { ALL, matchModule, moduleName } from './model'
+import { ALL, matchModule, moduleName, namesOf } from './model'
 import { renderPane } from './pane'
 import { arm, keepStart, lastError, openHere, paneOpen, readAsked, refresh, restorePlace, select } from './refresh'
 import { endedKey, handOver, sessionOf, sessions, stopReading } from './session'
@@ -25,21 +26,23 @@ const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
 
 /**
  * The module `/spec-manager <arg>` names. When it is not among the modules known, one may
- * have appeared since: the search under way is awaited, then the tree searched once more.
+ * have appeared since, as one of several may be gone: the search under way is awaited,
+ * then the tree searched once more.
  * A typo costs one walk of the tree, never a second one beside the first.
  */
 async function findModule($: EngineInterface, s: Session, arg: string) {
   // No modules yet: wait for the search under way, or start one
   if (!s.discovery) await (s.running ?? refresh($, s, { force: true, rediscover: true })).catch(ignore)
   const match = () => (s.discovery ? matchModule(arg, s.discovery.paths, s.discovery.base) : undefined)
-  while (match()?.kind === 'none' && s.running) await s.running.catch(ignore)
-  if (match()?.kind === 'none') await refresh($, s, { rediscover: true }).catch(ignore)
+  const isUnsure = () => ['none', 'several'].includes(match()?.kind ?? '')
+  while (isUnsure() && s.running) await s.running.catch(ignore)
+  if (isUnsure()) await refresh($, s, { rediscover: true }).catch(ignore)
   return match()
 }
 
-/** A folder's name in the command's answers. It is the repository's own: it writes no line
- *  and makes no link in a message that reads as the plugin's. */
-const shownName = (name: string) => linkless(oneLine(name))
+/** A folder's name or an openspec error in the command's answers. It is the repository's
+ *  own: it writes no line and makes no link in a message that reads as the plugin's. */
+const shownText = (name: string) => linkless(oneLine(name))
 
 export const register: Register = on => {
   // A session ended by /clear or a resume hands its state over to the session that goes
@@ -101,6 +104,7 @@ export const register: Register = on => {
     // Typed here, so for this repository alone: the pane searches no other, wherever the
     // session's folder goes next
     const unread = await openHere($, s)
+    const typed = s.place
     s.hasOpened = true
     const opened = await $.ui.open({ id: PANE, title: TITLE })
     // A pane no surface draws yet (none attached) polls nothing: its first drawing arms it.
@@ -116,31 +120,41 @@ export const register: Register = on => {
     // folder can be read and is where the session started, or the command is typed again
     if (unread !== undefined && !s.place) return say(`${unread}\nType /spec-manager again.`)
     const answer = (text: string) =>
-      say(unread === undefined ? text : `${text}\n${unread}\nThe pane stays where the command was last typed: ${shownName(s.place?.cwd ?? '')}. Type /spec-manager again.`)
+      say(unread === undefined ? text : `${text}\n${unread}\nThe pane stays where the command was last typed: ${shownText(s.place?.cwd ?? '')}. Type /spec-manager again.`)
+
+    // Typed again in another repository while this one was opening or searching: the pane
+    // is there now, and these words named nothing of it
+    const isHere = () => isSameTyping(s.place, typed)
+    const movedOn = () => say('/spec-manager was typed in another repository since: the pane shows that one.')
+    if (!isHere()) return movedOn()
 
     if (arg === '') {
       s.discovery = undefined
       s.isReset = true
-      void refresh($, s, { force: true, asked: 'all' }).catch(ignore)
+      void refresh($, s, { force: true, asked: 'all', askedIn: typed }).catch(ignore)
       return answer('Spec Manager pane opened.')
     }
 
     const match = await findModule($, s, arg)
+    if (!isHere()) return movedOn()
     const { discovery } = s
     if (!match || !discovery) {
       // The search itself failed: say why rather than "no match"
       const error = await lastError($)
-      return answer(error ? `openspec: ${oneLine(error)}` : `No OpenSpec module matches "${arg}".`)
+      return answer(error ? `openspec: ${shownText(error)}` : `No OpenSpec module matches "${arg}".`)
     }
     if (discovery.paths.length === 0) return answer('No OpenSpec module in this repository (no openspec/ folder).')
-    const nameOf = (path: string) => shownName(moduleName(discovery.base, path))
-    if (match.kind === 'several') return answer(`Several modules match "${arg}": ${match.paths.map(nameOf).join(', ')}`)
+    const nameOf = (path: string) => shownText(moduleName(discovery.base, path))
+    if (match.kind === 'several') return answer(`Several modules match "${arg}": ${namesOf(discovery.base, match.paths).map(shownText).join(', ')}`)
     if (match.kind === 'none') return answer(`No OpenSpec module matches "${arg}". Modules: ${discovery.paths.map(nameOf).join(', ')}`)
     // "all" with a single module shows that module
-    const shown = await select($, s, match.path, true)
-    // Typed, it also lets openspec download the presets missing there, and there alone
-    readAsked($, s, match.path === ALL ? 'all' : [match.path])
-    return answer(shown === ALL ? 'Showing every OpenSpec module.' : `Showing ${nameOf(shown)}.`)
+    const isSure = match.others.length === 0
+    const shown = await select($, s, match.path, isSure)
+    // Typed, it also lets openspec download the presets missing there, and there alone:
+    // not where the words name another module as well
+    if (isSure) readAsked($, s, match.path === ALL ? 'all' : [match.path], typed)
+    const others = isSure ? '' : ` "${arg}" also names: ${match.others.map(nameOf).join(', ')}.`
+    return answer(shown === ALL ? 'Showing every OpenSpec module.' : `Showing ${nameOf(shown)}.${others}`)
   })
 
   // The matcher is written out: the validator reads it from this file's own literals

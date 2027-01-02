@@ -135,6 +135,39 @@ test('arm() starts no polling for a state kept nowhere, and still reads it once'
   expect([...sessions.values()]).toEqual([])
 })
 
+// The command may be typed in another repository before the refresh it asked for has read
+// anything: the modules it asked for stay those of the folder it was typed in
+test('a download asked for in one repository is allowed in no other', async () => {
+  const downloads: string[] = []
+  const $ = standIn(() => TWO)
+  $.process.run = async (_: string[], init: { cwd: string; env: Record<string, string> }) => {
+    if (init.env.GIT_CONFIG_COUNT) return { exitCode: 1, stdout: '', stderr: 'bogus count in GIT_CONFIG_COUNT' }
+    downloads.push(init.cwd)
+    return { exitCode: 0, stdout: '{"changes":[]}', stderr: '' }
+  }
+  const s = fresh()
+  sessions.set('asked', s)
+  const here = { cwd: '/repo', base: '/repo' }
+  try {
+    s.place = { cwd: '/other', base: '/other' }
+    const asked = refresh($, s, { force: true, asked: 'all' })
+    s.place = here
+    await asked
+    expect(downloads).toEqual([])
+
+    // The same, waiting behind a refresh under way, then joined by a request made here
+    s.place = { cwd: '/other', base: '/other' }
+    const running = refresh($, s, { force: true })
+    void refresh($, s, { asked: 'all' })
+    s.place = here
+    void refresh($, s, { asked: ['/repo/pay'] })
+    await running
+    expect(downloads).toEqual(['/repo/pay'])
+  } finally {
+    forgetSessions()
+  }
+})
+
 // Nothing says where /spec-manager was typed (a pane left open by a version that kept no
 // place): the session's folder by now may be in another repository, and is not taken for it
 test('with no place known, arm() polls nothing and a refresh searches nothing', async () => {

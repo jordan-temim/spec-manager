@@ -4,7 +4,7 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderChildren, RenderInput } from 'claude-code'
 
-import { cutText, rowsOf } from './format'
+import { cutText, plural, rowsOf } from './format'
 import { TURN_D, turnSvg } from './loader'
 import { BLUE, BRAND_H, BRAND_SVG, BRAND_W, CLAY, GREEN, MUTED, WASH, turnColor } from './svg'
 import type { HelpTab, Turn } from '../types'
@@ -146,6 +146,10 @@ export function kitOf($: EngineInterface, e: RenderInput<'Pane'>) {
       </Box>
     )
 
+  /** The changes openspec lists under a name the pane does not draw: how many, never the
+   *  name, which could pass for another one. */
+  const unshownChanges = (count = 0) => count > 0 && <Text color={BLUE}>⚠ Not shown here: {plural(count, 'change')}. Review openspec/changes/</Text>
+
   /**
    * openspec's error, in `columns`: it repeats the repository's words, and may take several
    * rows. The pane cuts the rows itself, so none wraps whatever its font, and puts "│"
@@ -172,5 +176,5 @@ export function kitOf($: EngineInterface, e: RenderInput<'Pane'>) {
     </Box>
   )
 
-  return { Box, Text, Button, Svg, Markdown, air, logo, brand, turnTag, turnCounts, legend, heading, frame, lineOf, more, quoted }
+  return { Box, Text, Button, Svg, Markdown, air, logo, brand, turnTag, turnCounts, legend, heading, frame, lineOf, more, quoted, unshownChanges }
 }

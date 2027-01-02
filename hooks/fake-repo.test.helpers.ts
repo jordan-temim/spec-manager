@@ -59,8 +59,9 @@ export type FakeRepoOptions = {
   sessionId?: () => string
   /** The folders; a function when the test changes them. */
   tree: FakeTree | (() => FakeTree)
-  /** Which paths exist. By default: a folder of the tree, or an entry of one. */
-  exists?: (path: string) => boolean
+  /** Which paths exist, or a refusal to look. By default: a folder of the tree, or an entry
+   *  of one. */
+  exists?: (path: string) => boolean | Refusal
   /** Contents of the files the plugin may read; any other read fails. */
   files?: Record<string, string> | ((path: string) => string | undefined)
   /** openspec's answers. By default every command answers `NOTHING`. */
@@ -139,7 +140,10 @@ export function fakeRepo(on: On, options: FakeRepoOptions) {
     const answer = cwd()
     return typeof answer === 'string' ? { value: answer } : answer
   })
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: (options.exists ?? isInTree)(e.path) }))
+  on('fs.exists', (_: unknown, e: { path: string }) => {
+    const answer = (options.exists ?? isInTree)(e.path)
+    return typeof answer === 'boolean' ? { value: answer } : answer
+  })
   // As the engine lists: a link is of kind `other`, and only a file has a modification
   // time, 0 for a folder or a link
   const listing = (path: string) => ({

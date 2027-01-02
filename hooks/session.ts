@@ -45,8 +45,9 @@ export type Session = {
   /** The refresh under way, replays included. A command that needs the modules awaits it. */
   running?: Promise<void>
   /** A refresh asked while one runs, forced, with a new search of the tree or by
-   *  /spec-manager: replayed after it rather than dropped, with all any of them asked. */
-  pending?: { rediscover: boolean; force: boolean; asked: 'all' | string[] }
+   *  /spec-manager: replayed after it rather than dropped, with all any of them asked.
+   *  `askedIn`: where /spec-manager was typed for `asked`. */
+  pending?: { rediscover: boolean; force: boolean; asked: 'all' | string[]; askedIn?: TypedPlace }
   /** Where `/spec-manager` was last typed: the one repository searched, read and run in.
    *  Without it none is, until the command is typed (again). Replaced, never changed in
    *  place: a search under way tells by it that the command was typed elsewhere. */

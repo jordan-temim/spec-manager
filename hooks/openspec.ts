@@ -8,7 +8,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { slashed } from './files'
 import { oneLine } from './format'
-import { isPlainName, isUnderSpecs } from './model'
+import { isClearName, isUnderSpecs } from './model'
 
 /** Turns off openspec's telemetry and its update check, and on Windows the search for a
  *  program in the folder openspec runs in before the PATH: the repository could hold one
@@ -53,6 +53,9 @@ export type ChangeStatus = {
    *  folder. Compared with the specs the pane lists and counted, never read nor drawn.
    *  Absent from an openspec that does not say. */
   specFiles?: string[]
+  /** The documents in neither `artifacts` nor `artifactPaths`, when any is: how many, and
+   *  whether one of them is still awaited. `written`: those the apply step needs, written. */
+  unshownDocuments?: { count: number; isPending: boolean; written: string[] }
 }
 
 /** A main spec as `openspec list --specs` gives it. */
@@ -105,7 +108,7 @@ const messageIn = (stdout: string): string => {
 
 /** What the pane draws of a schema: its first documents, each named in a few words. */
 const MAX_DOCUMENTS = 24
-const isDocumentName = (name: string) => name.length <= 64 && isPlainName(name)
+const isDocumentName = (name: string) => name.length <= 64 && isClearName(name)
 
 /** At most `ERROR_MAX` characters of a failure's message, marked as cut. */
 const ERROR_MAX = 2000
@@ -159,6 +162,43 @@ const specFilesOf = ({ changeRoot, artifactPaths }: Record<string, unknown>): st
   return [...new Set(files)]
 }
 
+/** A change's documents, each with its verdict and its files, in the order of the verdicts,
+ *  which follow the schema. The pane draws the first ones of a name it can draw: the same
+ *  ones are kept of both lists, and the others counted. One of those still unwritten is
+ *  awaited as one drawn would be: no more once every document the apply step needs is
+ *  written, unless it holds the change's specs. */
+const documentsOf = (one: Record<string, unknown>): Pick<ChangeStatus, 'artifacts' | 'artifactPaths' | 'unshownDocuments'> => {
+  const verdicts = new Map(
+    arrayAt(one, 'artifacts')
+      .filter(isRecord)
+      .flatMap(a => (typeof a.id === 'string' ? [[a.id, typeof a.status === 'string' ? a.status : ''] as const] : [])),
+  )
+  const paths = new Map(
+    Object.entries(isRecord(one.artifactPaths) ? one.artifactPaths : {}).map(([name, of]) => [
+      name,
+      {
+        ...(isRecord(of) && typeof of.outputPath === 'string' ? { outputPath: of.outputPath } : {}),
+        existingOutputPaths: strings(isRecord(of) ? of.existingOutputPaths : undefined),
+      } as ChangeStatus['artifactPaths'][string],
+    ]),
+  )
+  const names = [...new Set([...verdicts.keys(), ...paths.keys()])]
+  // A document's name comes from the schema, which the repository may define: one holding a
+  // control character or a path, or longer than a name, is no document the pane draws; and
+  // a schema of more documents than a stepper holds is drawn up to them
+  const drawn = new Set(names.filter(isDocumentName).slice(0, MAX_DOCUMENTS))
+  const unshown = names.filter(name => !drawn.has(name))
+  const isWritten = (name: string) => ['done', 'skipped'].includes(verdicts.get(name) ?? '') || (paths.get(name)?.existingOutputPaths ?? []).length > 0
+  const needed = strings(one.applyRequires)
+  const isApplicable = needed.length > 0 && needed.every(isWritten)
+  const isPending = unshown.some(name => !isWritten(name) && (!isApplicable || paths.get(name)?.outputPath?.startsWith('specs/')))
+  return {
+    artifacts: [...verdicts].filter(([id]) => drawn.has(id)).map(([id, status]) => ({ id, status })),
+    artifactPaths: Object.fromEntries([...paths].filter(([name]) => drawn.has(name))),
+    ...(unshown.length > 0 ? { unshownDocuments: { count: unshown.length, isPending, written: needed.filter(name => !drawn.has(name) && isWritten(name)) } } : {}),
+  }
+}
+
 export const toChangeStatuses = (json: unknown): ChangeStatus[] =>
   arrayAt(json, 'changes')
     .filter(isRecord)
@@ -166,26 +206,7 @@ export const toChangeStatuses = (json: unknown): ChangeStatus[] =>
     .map(one => ({
       changeName: one.changeName as string,
       specFiles: specFilesOf(one),
-      // A document's name comes from the schema, which the repository may define: one
-      // holding a control character or a path, or longer than a name, is no document the
-      // pane draws; and a schema of more documents than a stepper holds is drawn up to them
-      artifacts: arrayAt(one, 'artifacts')
-        .filter(isRecord)
-        .filter(a => typeof a.id === 'string' && isDocumentName(a.id))
-        .slice(0, MAX_DOCUMENTS)
-        .map(a => ({ id: a.id as string, status: typeof a.status === 'string' ? a.status : '' })),
-      artifactPaths: Object.fromEntries(
-        Object.entries(isRecord(one.artifactPaths) ? one.artifactPaths : {})
-          .filter(([name]) => isDocumentName(name))
-          .slice(0, MAX_DOCUMENTS)
-          .map(([name, paths]) => [
-          name,
-          {
-            ...(isRecord(paths) && typeof paths.outputPath === 'string' ? { outputPath: paths.outputPath } : {}),
-            existingOutputPaths: strings(isRecord(paths) ? paths.existingOutputPaths : undefined),
-          },
-        ]),
-      ),
+      ...documentsOf(one),
       ...(Array.isArray(one.applyRequires) ? { applyRequires: strings(one.applyRequires) } : {}),
     }))
 

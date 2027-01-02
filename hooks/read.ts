@@ -4,14 +4,14 @@
 import type { EngineInterface } from 'claude-code'
 
 import { ARCHIVED_SHOWN, AT_ONCE, CHANGES_KEPT, KEPT_CHARS, SCAN_MAX_DIRS, SPECS_KEPT, SPEC_DEPTH, SPEC_MAX_DIRS, TEXT_KEPT } from './config'
-import { parseDesign, parseTasks, specCounts, whyLine } from './documents'
+import { isCut, parseDesign, parseTasks, specCounts, whyLine } from './documents'
 import { isPlainDir, isPlainFile, listDir, openspecProblem } from './files'
 import type { Entry } from './files'
-import { cutText } from './format'
-import { artifactsFrom, artifactsFromFiles, countTurns, cutChange, cutChanges, isDocOf, isPlainName, nextStep, specName, unshownSpecs } from './model'
+import { cutText, oneLine, plural } from './format'
+import { artifactsFrom, artifactsFromFiles, countTurns, cutChange, cutChanges, isClearName, isDocOf, nextStep, specName, unshownSpecs } from './model'
 import type { PassedOver } from './model'
 import { NEEDS_PRESETS, openspecArchived, openspecDownload, openspecList, openspecSpecs, openspecStatus } from './openspec'
-import type { ListedChange } from './openspec'
+import type { ChangeStatus, ListedChange } from './openspec'
 import { pool } from './pool'
 import type { Artifact, Change, Digest, ModuleData, UnshownSpecs } from '../types'
 
@@ -29,8 +29,8 @@ const NO_FILES: ChangeFiles = { artifacts: [], specPaths: [], passedOver: [], re
  *  the other: two at once would share it by which listing answers first. */
 type SpecBudget = { left: number }
 
-/** A folder the pane goes into: a plain one, of a plain name. */
-const isOpened = (entry: Entry) => isPlainDir(entry) && isPlainName(entry.name)
+/** A folder the pane goes into: a plain one, of a name that can be drawn. */
+const isOpened = (entry: Entry) => isPlainDir(entry) && isClearName(entry.name)
 const isSpecFile = (entry: Entry) => entry.name === 'spec.md' && isPlainFile(entry)
 const passOver = (dir: string, entries: Entry[]): PassedOver[] => entries.map(entry => ({ path: `${dir}/${entry.name}`, isFile: isPlainFile(entry) }))
 
@@ -113,30 +113,52 @@ export async function changeFiles($: EngineInterface, changeRoot: string, depth:
   }
 }
 
-/** Reads a file only if `changeFiles` found it; anything else reads as empty. */
-async function readIfFound($: EngineInterface, files: ChangeFiles, file: string): Promise<string> {
-  return files.readable.has(file) ? $.fs.read(file).catch(() => '') : ''
+type Document = { text: string; isPartial: boolean }
+
+/** Reads a file only if `changeFiles` found it; anything else reads as empty. `isPartial`:
+ *  found, but refused or longer than what is gone through. */
+async function readIfFound($: EngineInterface, files: ChangeFiles, file: string): Promise<Document> {
+  if (!files.readable.has(file)) return { text: '', isPartial: false }
+  const text = await $.fs.read(file).catch(() => undefined)
+  return { text: text ?? '', isPartial: text === undefined || isCut(text) }
 }
 
 /** The plan in a few lines, and where each line was read from so the pane can link it. */
 export async function loadDigest($: EngineInterface, changeRoot: string, files: ChangeFiles): Promise<Digest> {
   // The specs a few at a time, each counted as soon as read: however many a change has,
   // only a few of their texts are held at once
-  const [proposal, design, counts] = await Promise.all([
+  const [{ text: proposal, isPartial: isWhyPartial }, { text: design, isPartial }, counts] = await Promise.all([
     readIfFound($, files, `${changeRoot}/proposal.md`),
     readIfFound($, files, `${changeRoot}/design.md`),
-    pool(files.specPaths, AT_ONCE, async file => specCounts(await readIfFound($, files, file))),
+    pool(files.specPaths, AT_ONCE, async file => {
+      const spec = await readIfFound($, files, file)
+      return { ...specCounts(spec.text), isPartial: spec.isPartial }
+    }),
   ])
+  const { decisions, openQuestions, isPartial: isMissing = false } = parseDesign(design)
+  const partialSpecs = counts.filter(one => one.isPartial).length
+  const partial = [...(isWhyPartial ? ['proposal.md'] : []), ...(isPartial || isMissing ? ['design.md'] : []), ...(partialSpecs > 0 ? [plural(partialSpecs, 'spec')] : [])]
   return {
     why: whyLine(proposal),
-    specs: files.specPaths.map((file, i) => ({ name: specName(file), file, ...(counts[i] ?? specCounts('')) })),
-    ...parseDesign(design),
+    specs: files.specPaths.map((file, i) => ({ name: oneLine(specName(file, changeRoot)), file, requirements: counts[i]!.requirements, scenarios: counts[i]!.scenarios })),
+    decisions,
+    openQuestions,
+    ...(partial.length > 0 ? { partial } : {}),
     files: {
       ...(proposal.trim() ? { proposal: `${changeRoot}/proposal.md` } : {}),
       ...(design.trim() ? { design: `${changeRoot}/design.md` } : {}),
     },
   }
 }
+
+/** The documents the next step is told from: one not drawn is awaited like the others. */
+const withUnshown = (artifacts: Artifact[], unshown: ChangeStatus['unshownDocuments']): Artifact[] =>
+  unshown?.isPending ? [...artifacts, { name: 'a document not shown here', isDone: false }] : artifacts
+
+/** Whether openspec told the documents of a change: it may fail on one change alone (a
+ *  schema it does not know), and answer for it with an error and no document. */
+const hasDocuments = (status: ChangeStatus | undefined) =>
+  status !== undefined && (status.artifacts.length > 0 || Object.keys(status.artifactPaths).length > 0 || status.unshownDocuments !== undefined)
 
 const EMPTY_DIGEST: Digest = { specs: [], decisions: [], openQuestions: [] }
 
@@ -145,12 +167,14 @@ type ChangeContext = {
   statusArtifacts?: Artifact[]
   /** The files it lists for the change's specs, by their paths in the change's folder. */
   specFiles?: string[]
+  unshownDocuments?: ChangeStatus['unshownDocuments']
+  isStatusMissing?: boolean
   /** What the change's own folder holds; absent for a change whose folder is not read. */
   files?: ChangeFiles
   depth: ReadDepth
 }
 
-async function loadChange($: EngineInterface, path: string, listed: ListedChange, { statusArtifacts, specFiles, files: own, depth }: ChangeContext): Promise<Change> {
+async function loadChange($: EngineInterface, path: string, listed: ListedChange, { statusArtifacts, specFiles, unshownDocuments, isStatusMissing, files: own, depth }: ChangeContext): Promise<Change> {
   const files = own ?? NO_FILES
   const changeRoot = `${path}/openspec/changes/${listed.name}`
   // Without a usable status, the folder tells which documents are written: reading none
@@ -163,21 +187,32 @@ async function loadChange($: EngineInterface, path: string, listed: ListedChange
   const unshown: UnshownSpecs = own
     ? unshownSpecs(files.passedOver, files.specPaths.map(file => file.slice(changeRoot.length + 1)), specFiles)
     : { folders: 0, files: specFiles?.length ?? 0, isUnread: true }
-  const [tasksMarkdown, digest] = await Promise.all([
+  const [{ text: tasksMarkdown, isPartial }, digest] = await Promise.all([
     readIfFound($, files, tasksFile),
     depth === 'full' ? loadDigest($, changeRoot, files).then(read => ({ ...read, unshownSpecs: unshown })) : EMPTY_DIGEST,
   ])
-  const { sections, open } = parseTasks(tasksMarkdown)
+  const { sections, open, outside } = parseTasks(tasksMarkdown)
   const tasks = { done: listed.completedTasks, total: listed.totalTasks }
-  const hasTasksFile = depth === 'full' && tasksMarkdown.trim() !== ''
+  const isFull = depth === 'full'
+  const hasTasksFile = isFull && tasksMarkdown.trim() !== ''
+  // On no list of the pane: the tasks outside the numbered sections, and those openspec
+  // counts past the part read. The first are counted here, not told from openspec's total:
+  // a line the two read otherwise would make up for one of them
+  const inFile = sections.reduce((sum, section) => sum + section.total, outside)
+  const unlistedTasks = isFull && own ? outside + Math.max(0, tasks.total - inFile) : 0
+  const partial = [...(isFull && isPartial ? ['tasks.md'] : []), ...(digest.partial ?? [])]
+  const read = { ...digest, ...(partial.length > 0 ? { partial } : {}) }
   const change: Change = {
     name: listed.name,
     tasks,
     artifacts,
     sections,
-    digest: hasTasksFile ? { ...digest, files: { ...digest.files, tasks: tasksFile } } : digest,
+    digest: hasTasksFile ? { ...read, files: { ...read.files, tasks: tasksFile } } : read,
     lastModified: listed.lastModified,
-    ...nextStep(artifacts, tasks, open),
+    ...(unlistedTasks > 0 ? { unlistedTasks } : {}),
+    ...(unshownDocuments ? { unshownDocuments: unshownDocuments.count } : {}),
+    ...(isStatusMissing ? { isStatusMissing } : {}),
+    ...nextStep(withUnshown(artifacts, unshownDocuments), tasks, open),
   }
   // Cut as soon as read: the whole of each change's lists is never held for all at once
   return cutChange(change, KEPT_CHARS)
@@ -195,21 +230,24 @@ export async function loadModule($: EngineInterface, path: string, depth: ReadDe
   // `openspec list` alone fails the read, and only once the other runs have ended too: the
   // pool then starts the next module with nothing of this one left running behind it
   const listing = openspecList($, path)
-  const [, statuses, specs, archived] = await Promise.all([
+  const [, answered, specs, archived] = await Promise.all([
     listing.catch(() => undefined),
-    openspecStatus($, path).catch(() => []),
+    openspecStatus($, path).catch(() => undefined),
     isFull ? openspecSpecs($, path).catch(() => []) : [],
     isFull ? openspecArchived($, path).catch(() => []) : [],
   ])
   const listed = await listing
+  const statuses = answered ?? []
   const artifactsByChange = new Map<string, Artifact[]>()
   for (const status of statuses) {
     const artifacts = artifactsFrom(status)
     if (artifacts.length > 0) artifactsByChange.set(status.changeName, artifacts)
   }
-  const specFilesByChange = new Map(statuses.map(status => [status.changeName, status.specFiles]))
-  // A name that is a path (a `/`, a `..`) is no folder of openspec/changes/: left out
-  const plainChanges = listed.filter(change => isPlainName(change.name))
+  const statusByChange = new Map(statuses.map(status => [status.changeName, status]))
+  // A name that is a path (a `/`, a `..`) is no folder of openspec/changes/, and one that
+  // holds what cannot be seen could pass for another: counted, never drawn
+  const plainChanges = listed.filter(change => isClearName(change.name))
+  const unshownChanges = listed.length - plainChanges.length
   const kept = plainChanges.slice(0, CHANGES_KEPT)
   // A change's folder is read when openspec/changes/ lists a plain folder of that exact name.
   // Any other change (a symbolic link, a folder kept elsewhere by a `store:`, a name the
@@ -220,16 +258,24 @@ export async function loadModule($: EngineInterface, path: string, depth: ReadDe
     ownChanges.has(change.name) && !change.isInStore ? changeFiles($, `${path}/openspec/changes/${change.name}`, depth, budget) : undefined,
   )
   const changes = await pool([...kept.entries()], AT_ONCE, ([i, change]) =>
-    loadChange($, path, change, { statusArtifacts: artifactsByChange.get(change.name), specFiles: specFilesByChange.get(change.name), files: files[i], depth }),
+    loadChange($, path, change, {
+      statusArtifacts: artifactsByChange.get(change.name),
+      specFiles: statusByChange.get(change.name)?.specFiles,
+      unshownDocuments: statusByChange.get(change.name)?.unshownDocuments,
+      isStatusMissing: !hasDocuments(statusByChange.get(change.name)),
+      files: files[i],
+      depth,
+    }),
   )
   // The changes past the limit: whose turn it is, from openspec's answers alone
   const others = plainChanges.slice(CHANGES_KEPT).map(({ name, completedTasks, totalTasks }) =>
-    nextStep(artifactsByChange.get(name) ?? [], { done: completedTasks, total: totalTasks }, []),
+    nextStep(withUnshown(artifactsByChange.get(name) ?? [], statusByChange.get(name)?.unshownDocuments), { done: completedTasks, total: totalTasks }, []),
   )
   return {
     path,
     changes: cutChanges(changes, KEPT_CHARS),
     ...(others.length > 0 ? { changesLeftOut: countTurns(others) } : {}),
+    ...(unshownChanges > 0 ? { unshownChanges } : {}),
     specs: specs.slice(0, SPECS_KEPT).map(spec => ({ id: cutText(spec.id, TEXT_KEPT), requirements: spec.requirementCount })),
     ...(specs.length > SPECS_KEPT ? { specsLeftOut: specs.length - SPECS_KEPT } : {}),
     archived: archived.slice(0, ARCHIVED_SHOWN),

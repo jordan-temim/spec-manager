@@ -55,6 +55,9 @@ export type Digest = {
   openQuestions: string[]
   /** Absolute path of each document the digest was read from, when it has content. */
   files?: { proposal?: string; design?: string; tasks?: string }
+  /** The documents whose lists may be missing something, as drawn: too long to be read
+   *  whole, or not readable. */
+  partial?: string[]
 }
 
 export type Change = {
@@ -71,6 +74,12 @@ export type Change = {
   aiNext?: Task
   /** ISO date of the last edit to the change's files. */
   lastModified?: string
+  /** Tasks openspec counts that are in no numbered section read: `sections` lacks them. */
+  unlistedTasks?: number
+  /** Documents of the schema that `artifacts` lacks. */
+  unshownDocuments?: number
+  /** `openspec status` gave no answer: what its folder does not tell is not known. */
+  isStatusMissing?: boolean
   /** How many items of each list were left out, when any was. For a section's tasks, its
    *  `total` says it. */
   leftOut?: { sections: number; specs: number; decisions: number; openQuestions: number }
@@ -85,6 +94,8 @@ export type ModuleData = {
   changes: Change[]
   /** The changes left out of `changes`, when any was, by who takes their next step. */
   changesLeftOut?: { youCount: number; aiCount: number }
+  /** Changes openspec lists under a name the pane does not draw, when any is. */
+  unshownChanges?: number
   specs: Spec[]
   /** How many main specs were left out of `specs`, when any was. */
   specsLeftOut?: number
@@ -117,6 +128,8 @@ export type ModuleSummary = {
   aiCount: number
   /** Fewer than `changeCount` when there are too many to draw. */
   changeLines: ChangeLine[]
+  /** As in ModuleData. */
+  unshownChanges?: number
   /** The most recent `lastModified` among its active changes. */
   lastModified?: string
   error?: string

@@ -117,6 +117,11 @@ export const isSameSearch = (a: TypedPlace, b: TypedPlace) => {
   return a.base === b.base && searchStart({ cwd: a.cwd, base: a.base }) === searchStart({ cwd: b.cwd, base: b.base })
 }
 
+/** Whether what was typed in one of two places holds in the other: in the same folder, its
+ *  top known or not, or in the same repository. */
+export const isSameTyping = (a?: TypedPlace, b?: TypedPlace) =>
+  a !== undefined && b !== undefined && (a.cwd === b.cwd || isSameSearch(a, b))
+
 /** Where the session sits now, which may be another repository than the one
  *  `/spec-manager` was typed in. */
 export async function placeNow($: EngineInterface): Promise<Place> {

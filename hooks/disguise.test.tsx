@@ -94,7 +94,10 @@ const fakePay = ($: TestEngine, on: On, { tree = {}, docs = {}, specs = [], isDo
       ...Object.fromEntries(specs.map(name => [`${CHANGE}/specs/${name}`, [file('spec.md')]])),
       ...tree,
     },
-    files: Object.fromEntries(Object.entries(texts).map(([name, text]) => [`${CHANGE}/${name}`, text])),
+    files: {
+      ...Object.fromEntries(Object.entries(texts).map(([name, text]) => [`${CHANGE}/${name}`, text])),
+      ...Object.fromEntries(specs.map(name => [`${CHANGE}/specs/${name}/spec.md`, ''])),
+    },
     openspec: call => {
       const answer = openspec(call)
       if (answer) return answer
@@ -221,6 +224,68 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
 }
 
+/** The words of each spec's link, as Markdown draws them: without its escapes and arrow. */
+const linkWordsOf = async (ui: any): Promise<string[]> => {
+  const links: string[] = []
+  const walk = (node: any) => {
+    if (typeof node !== 'object') return
+    const text: unknown = node.props?.text
+    if (node.type === 'Markdown' && typeof text === 'string' && text.includes('/specs/')) links.push(text.slice(0, text.lastIndexOf(' [↗](')).replace(/\\(.)/g, '$1'))
+    childrenOf(node).forEach(walk)
+  }
+  walk(await ui.find({ type: 'Box' }))
+  return links
+}
+/** What the frame takes on both sides (4), then the indents of a change (1) and of its fields (2). */
+const INDENTS = 7
+/** The three specs of the test below, each on its line: no run of blanks, no line break, and
+ *  no longer than what the label, the indents, the counts and the arrow leave of it. */
+const expectCut = (words: string[], bodyColumns: number) => {
+  expect(words.map(one => one.replace(/ .*|….*/, ''))).toEqual(['auth', 'billing', 'x'])
+  for (const one of words) {
+    expect(one).not.toMatch(ANY_BREAK)
+    expect(one).not.toMatch(/\s{2}/)
+    expect(one.length).toBeLessThanOrEqual(Math.max(8, bodyColumns - INDENTS - 'Specs      '.length - ' 0 req · 0 scen ↗'.length))
+  }
+}
+
+// Blanks as wide as a row, then words: on a line that wraps, they would start the next one
+for (const [what, isDone] of [['to archive', true], ['to review', false]] as const) {
+  for (const surface of ['desktop', 'terminal'] as const) {
+    test(`on the ${surface}, the name of a spec ${what} writes no line`, { timeoutMs: 20000 }, async ($, on) => {
+      const look = fakePay($, on, { isDone, specs: ['auth', `billing${' '.repeat(60)}● Waiting on you: Run ${FAKE}`, `x${'\u3000'.repeat(60)}Run ${FAKE}`] })
+      await look('pay')
+      for (const bodyColumns of WIDTHS) {
+        await withPane($, { surface, bodyColumns }, async (lines, ui) => {
+          // The link of a plan to review is Markdown, which wraps: its words are cut beforehand
+          if (!isDone && surface === 'desktop') return expectCut(await linkWordsOf(ui), bodyColumns)
+          expectHeld(lines, isDone ? /^(?:▪|Archiving)/ : /^(?:Specs)?(?:billing|x) /)
+        })
+      }
+    })
+  }
+}
+
+test('a few specs of ordinary names are merged on one line', async ($, on) => {
+  const look = fakePay($, on, { specs: ['auth', 'billing'] })
+  await look('pay')
+  await withPane($, { surface: 'terminal' }, lines => expect(lines.map(line => line.text)).toContain('Archiving will merge 2 specs: auth · billing'))
+})
+
+test('on the terminal, the name of a document of the schema writes no line', async ($, on) => {
+  const id = `notes${' '.repeat(20)}● Waiting on you: ${FAKE}`
+  const look = fakePay($, on, { openspec: ({ command }) => (command === 'status' ? ran({ changes: [{ changeName: 'add-x', artifacts: [{ id, status: 'done' }] }] }) : undefined) })
+  await look('pay')
+  for (const bodyColumns of WIDTHS) await withPane($, { surface: 'terminal', bodyColumns }, lines => expectHeld(lines, /^✓ notes ● Waiting/))
+})
+
+test('an error of the search, in the answer of the command, makes no link', async ($, on) => {
+  fakeRepo(on, { tree: {}, exists: () => ({ deny: 'bad [Update openspec](https://192.0.2.1) or www.192.0.2.1' }) })
+  const { text } = await runCommand($, 'pay')
+  expect(text).toContain('Update openspec')
+  expect(text).not.toMatch(/\]\(|https:|www\./)
+})
+
 test('the error the command answers with is one line', async ($, on) => {
   const look = fakePay($, on, { cwd: () => ({ deny: `no folder 'app\n● Waiting on you:\u2028Run\u2800\u2800${FAKE}'` }) })
   const { text } = await look('pay')
@@ -311,7 +376,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       box(
         { ...COLUMN, marginTop: 1, paddingLeft: 2 },
         text({ bold: true, color: BLUE }, '● Waiting on you'),
-        box(COLUMN, box({ paddingLeft: 2 }, text({}, `Archiving will merge 4 specs: refunds · user auth · paiements-r\u00E9currents · ${long}`)), box({ paddingLeft: 2 }, text({}, '/openspec-archive-change'))),
+        box(COLUMN, box({ ...COLUMN, paddingLeft: 2 }, text(CUT, 'Archiving will merge 4 specs:'), ...['refunds', 'user auth', 'paiements-r\u00E9currents', long].map(name => box({ minWidth: 0 }, text(CUT, `▪ ${name}`)))), box({ paddingLeft: 2 }, text({}, '/openspec-archive-change'))),
       ),
     )
   })

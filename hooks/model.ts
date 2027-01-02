@@ -3,7 +3,7 @@
 // kept. Pure, no `$`.
 
 import { LINES_DRAWN, LIST_KEPT, NUM_KEPT, SPEC_DEPTH, TEXT_KEPT } from './config'
-import { cutText, oneLine } from './format'
+import { cutText, hasBlankEdge, oneLine } from './format'
 import type { Artifact, Change, ModuleData, ModuleSummary, Progress, Task, UnshownSpecs } from '../types'
 
 /** The `selected` value of the overview, and the `/spec-manager all` argument. */
@@ -25,6 +25,15 @@ export const isNotInstalled = (error: string) =>
 export const moduleName = (base: string, path: string) =>
   path === base ? (base.split('/').pop() ?? base) : path.slice(base.length + 1)
 
+/** The names of several modules, each of which opens its own: a top folder and a folder in
+ *  it may share theirs (`app`, `app/app`), then told apart from the folder above. */
+export const namesOf = (base: string, paths: string[]) => {
+  const names = paths.map(path => moduleName(base, path))
+  if (new Set(names).size === names.length) return names
+  const above = base.split('/').slice(0, -2).join('/')
+  return paths.map(path => path.slice(above.length + 1))
+}
+
 /** The module actually shown: a lone module always, even one that appeared while the
  *  overview was selected; the overview when the selected module is gone. */
 export const effectiveSelection = (selected: string | undefined, paths: string[]) =>
@@ -38,27 +47,26 @@ export const partialMatches = (arg: string, paths: string[], base: string) => {
   return paths.filter(p => moduleName(base, p).toLowerCase().includes(wanted))
 }
 
-/** The module `/spec-manager <arg>` asks for: by its name, by the end of its path, or by
- *  a fragment found in a single name. `ALL` for an empty argument or "all". */
-export function resolveModule(arg: string, paths: string[], base: string): string | undefined {
-  const wanted = normalizeArg(arg)
-  if (wanted === '' || wanted === ALL) return ALL
-  const partial = partialMatches(wanted, paths, base)
-  return (
-    paths.find(p => moduleName(base, p).toLowerCase() === wanted) ??
-    paths.find(p => p.toLowerCase().endsWith(`/${wanted}`)) ??
-    (partial.length === 1 ? partial[0] : undefined)
-  )
-}
+/** `others`: modules the same words could also name. The one found is shown, but the words
+ *  are not taken as leave to download anything for it. */
+export type ModuleMatch = { kind: 'found'; path: string; others: string[] } | { kind: 'several'; paths: string[] } | { kind: 'none' }
 
-export type ModuleMatch = { kind: 'found'; path: string } | { kind: 'several'; paths: string[] } | { kind: 'none' }
-
-/** What `/spec-manager <arg>` finds: one module (or `ALL`), several, or none. */
+/** What `/spec-manager <arg>` finds: one module (or `ALL`, for an empty argument or "all"),
+ *  several, or none. By its name, else by the end of its path, else by a fragment; the
+ *  case as typed first. Two modules alike are both named, never the first one found: the
+ *  repository chooses its folders, and the order they are found in. */
 export function matchModule(arg: string, paths: string[], base: string): ModuleMatch {
-  const path = resolveModule(arg, paths, base)
-  if (path !== undefined) return { kind: 'found', path }
-  const several = partialMatches(arg, paths, base)
-  return several.length > 1 ? { kind: 'several', paths: several } : { kind: 'none' }
+  const wanted = normalizeArg(arg)
+  if (wanted === '' || wanted === ALL) return { kind: 'found', path: ALL, others: [] }
+  const typed = arg.trim().replace(/\/+$/, '')
+  const named = paths.filter(p => moduleName(base, p).toLowerCase() === wanted)
+  const ending = paths.filter(p => p.toLowerCase().endsWith(`/${wanted}`))
+  const alike = [...new Set([...named, ...ending])]
+  const ways = [named.filter(p => moduleName(base, p) === typed), named, ending.filter(p => p.endsWith(`/${typed}`)), ending, partialMatches(arg, paths, base)]
+  const found = ways.find(way => way.length > 0)
+  if (!found) return { kind: 'none' }
+  const [path] = found
+  return found.length === 1 ? { kind: 'found', path: path!, others: alike.filter(p => p !== path) } : { kind: 'several', paths: found }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -74,21 +82,23 @@ export function artifactsFrom(status: {
   artifacts?: { id: string; status: string }[]
   artifactPaths?: Record<string, { outputPath?: string; existingOutputPaths?: string[] }>
   applyRequires?: string[]
+  unshownDocuments?: { written: string[] }
 }): Artifact[] {
   const specs = Object.entries(status.artifactPaths ?? {})
     .filter(([, paths]) => paths.outputPath?.startsWith('specs/'))
     .map(([name]) => name)
-  return leftOut(artifactsByVerdict(status), status.applyRequires, specs)
+  return leftOut(artifactsByVerdict(status), status.applyRequires, specs, status.unshownDocuments?.written)
 }
 
 /** A document the apply step does not need (design.md in spec-driven: "create only if
  *  any apply"), still unwritten once every one it does need is: left out, not awaited.
  *  OpenSpec lets such a change be applied, so planning is over. Not the change's specs
  *  (`specs`): OpenSpec still asks for them, and a change without one fails to validate,
- *  unless it says `skip_specs`, which `status` reports itself. */
-function leftOut(artifacts: Artifact[], applyRequires: string[] | undefined, specs: string[]): Artifact[] {
+ *  unless it says `skip_specs`, which `status` reports itself. `written`: documents not in
+ *  `artifacts` that are written. */
+function leftOut(artifacts: Artifact[], applyRequires: string[] | undefined, specs: string[], written: string[] = []): Artifact[] {
   if (!applyRequires || applyRequires.length === 0) return artifacts
-  const isDone = (name: string) => artifacts.some(a => a.name === name && a.isDone)
+  const isDone = (name: string) => written.includes(name) || artifacts.some(a => a.name === name && a.isDone)
   if (!applyRequires.every(isDone)) return artifacts
   return artifacts.map(a => (a.isDone || specs.includes(a.name) ? a : { name: a.name, isDone: true, isSkipped: true }))
 }
@@ -141,6 +151,8 @@ export type Step = { name: string; state: StepState; isSkipped?: boolean }
 export function steps(change: Change): Step[] {
   const all = [
     ...change.artifacts.map(a => ({ name: a.name, isDone: a.isDone, isSkipped: a.isSkipped })),
+    // Every document drawn is written, and the change still in planning: one not drawn is awaited
+    ...(change.phase === 'planning' && change.artifacts.every(a => a.isDone) ? [{ name: '…', isDone: false, isSkipped: undefined }] : []),
     { name: 'apply', isDone: change.phase === 'ready', isSkipped: undefined },
     { name: 'archive', isDone: false, isSkipped: undefined },
   ]
@@ -186,6 +198,7 @@ function summarizeModule(base: string, data: ModuleData, lines?: number): Module
       return { name: change.name, step: stepper.findIndex(s => s.state === 'current'), steps: stepper.length, turn: change.turn }
     }),
     lastModified: data.changes.map(c => c.lastModified ?? '').sort().pop() || undefined,
+    ...(data.unshownChanges ? { unshownChanges: data.unshownChanges } : {}),
     ...(data.error ? { error: data.error } : {}),
   }
 }
@@ -279,6 +292,24 @@ export function cutChanges(changes: Change[], chars: number): Change[] {
 export const isPlainName = (name: unknown): name is string =>
   typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && !/[/\\\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(name)
 
+/** Characters with no shape of their own, or that of a plain space, which make two names
+ *  look the same. */
+const SHAPELESS = /[\p{DI}\p{Cf}\u2800]|[^\S \u3000]/u
+/** Those a name does need: what shapes an emoji (never one already drawn as such)
+ *  or a keycap, and the joiners between letters of a script written with them (Persian,
+ *  Hindi): between any others they show nothing. */
+const SHAPING = (() => {
+  const joining = ['Arabic', 'Syriac', 'Mongolian', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Khmer', 'Myanmar']
+  const letter = `[${joining.map(script => String.raw`\p{Script=${script}}`).join('')}]`
+  const picture = String.raw`[\p{Extended_Pictographic}\p{Emoji_Modifier}]`
+  return new RegExp(String.raw`(?<=(?!\p{Emoji_Presentation})\p{Extended_Pictographic})\ufe0f|(?<=[0-9#*])\ufe0f(?=\u20e3)|(?<=${picture}\ufe0f?)\u200d(?=\p{Extended_Pictographic})|(?<=${letter})[\u200c\u200d](?=${letter})`, 'gu')
+})()
+
+/** A plain name that reads as what it is: no character that cannot be seen, and no blank
+ *  around it. A change, one of its specs or a document of any other name is counted, never
+ *  named: it could pass for another one. */
+export const isClearName = (name: unknown): name is string => isPlainName(name) && !SHAPELESS.test(name.replace(SHAPING, '')) && !hasBlankEdge(name)
+
 /** A document the pane may read: a .md file inside the change's own folder, with no
  *  empty, `.` or `..` part in its path that could lead out of it. */
 export const isDocOf = (file: string, changeRoot: string) =>
@@ -289,14 +320,9 @@ export const isDocOf = (file: string, changeRoot: string) =>
     .split('/')
     .some(part => part === '' || part === '.' || part === '..')
 
-/** A spec's capability name: the folders between the last `/specs/` and `/spec.md`.
- *  Read from the end, so a path resolved through a symlink or written relative works. */
-export const specName = (file: string) => {
-  const path = `/${file.replace(/\\/g, '/')}`
-  const at = path.lastIndexOf('/specs/')
-  if (at < 0) return path.replace(/\/spec\.md$/, '').split('/').pop() ?? ''
-  return path.slice(at + '/specs/'.length).replace(/\/spec\.md$/, '')
-}
+/** A spec's capability name: the folders between the change's specs/ and `/spec.md`, a
+ *  folder itself named `specs` included. */
+export const specName = (file: string, changeRoot: string) => file.slice(`${changeRoot}/specs/`.length).replace(/\/spec\.md$/, '')
 
 /** Whether a path in a change's folder, or the pattern a schema writes a document to, is
  *  under the change's specs/. `./specs/` too, as OpenSpec reads it, and in any case: where
