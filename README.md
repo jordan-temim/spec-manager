@@ -119,7 +119,7 @@ Only the current step is coloured: filled while the AI holds it, outlined while 
 
 ## Update and remove
 
-To update to a newer release:
+To update to a newer release, whether you use the terminal or the desktop app, run these two commands:
 
 ```bash
 claude plugin marketplace update spec-manager
@@ -127,8 +127,6 @@ claude plugin update spec-manager@spec-manager
 ```
 
 then start a new session: `/reload-plugins` does not always swap a running pane.
-
-Claude Code does not update it by itself unless you ask: auto-update is off by default for a marketplace like this one. To turn it on, run `/plugin` in a `claude` session in the terminal, open the **Marketplaces** tab, select `spec-manager` and turn auto-update on. New releases are then downloaded during a terminal session, and load by the next time you start Claude Code. The desktop app may not auto-update plugins: if you only use it, run the two commands above.
 
 To remove it:
 
