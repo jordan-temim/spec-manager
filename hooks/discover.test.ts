@@ -1,9 +1,12 @@
 import { expect, test } from 'claude-code/testing'
 
-import { SCAN_MAX_DIRS } from './config'
-import { discover, signature } from './discover'
-import { isBroadFolder, isSharedFolder } from './files'
+import { MAX_MODULES, SCAN_DEPTH, SCAN_MAX_DIRS } from './config'
+import { discover as discoverIn, openspecAppeared, signature } from './discover'
+import { isBroadFolder, isSharedFolder, placeNow } from './files'
 import { footer } from './format'
+
+// The search right after /spec-manager: in the place the session sits in
+const discover = async ($: Parameters<typeof placeNow>[0]) => discoverIn($, await placeNow($))
 
 // The search for modules on its own, against a plain stand-in for the three calls it
 // makes, built from one tree (a folder's sub-folders by path) as the engine would answer:
@@ -54,6 +57,31 @@ test('a repository too large to search whole is cut short, and the footer says s
   expect(seen.listings).toBe(SCAN_MAX_DIRS + 1)
   expect(footer({ nextPollAt: 0, updatedAt: 0, now: 0, isCut: found.isCut })).toContain(`search stopped after ${SCAN_MAX_DIRS} folders`)
   expect(footer({ nextPollAt: 0, updatedAt: 0, now: 0, isCut: false })).not.toContain('search stopped')
+})
+
+// Each module read costs openspec runs, and the repository's author chooses how many
+// folders hold an openspec/
+test('only so many modules are kept, the one the session sits in among them, and the footer says so', async () => {
+  const names = Array.from({ length: MAX_MODULES + 10 }, (_, i) => `m${i}`)
+  const tree = (count: number): Tree => ({
+    '/repo': ['.git', ...names.slice(0, count)],
+    ...Object.fromEntries(names.slice(0, count).map(name => [`/repo/${name}`, ['openspec']])),
+  })
+  const paths = names.map(name => `/repo/${name}`)
+  const kept = await discover(repo(tree(names.length)).$)
+  expect(kept.paths).toEqual(paths.slice(0, MAX_MODULES))
+  expect(kept.isCapped).toBe(true)
+  expect(footer({ nextPollAt: 0, updatedAt: 0, now: 0, isCut: kept.isCut, isCapped: kept.isCapped })).toContain(`only ${MAX_MODULES} modules kept`)
+  // A session in the last module: it is kept, and the limit holds
+  const last = paths[paths.length - 1]!
+  const fromLast = await discover(repo(tree(names.length), { cwd: last }).$)
+  expect(fromLast.paths).toEqual([...paths.slice(0, MAX_MODULES - 1), last])
+  // In one of the first, kept in its place, once
+  expect((await discover(repo(tree(names.length), { cwd: paths[3]! }).$)).paths).toEqual(paths.slice(0, MAX_MODULES))
+  // Exactly as many as the limit: all there, and the footer says nothing
+  const all = await discover(repo(tree(MAX_MODULES)).$)
+  expect(all.paths).toEqual(paths.slice(0, MAX_MODULES))
+  expect(footer({ nextPollAt: 0, updatedAt: 0, now: 0, isCut: all.isCut, isCapped: all.isCapped })).not.toContain('modules kept')
 })
 
 test('where a large repository is cut does not depend on which listing answers first', async () => {
@@ -157,6 +185,77 @@ test('a repository nested in this one is neither searched nor taken as a module'
   const nested = await discover(repo(tree, { cwd: '/repo/vendored' }).$)
   expect(nested.base).toBe('/repo/vendored')
   expect(nested.paths).toEqual(['/repo/vendored', '/repo/vendored/inner'])
+})
+
+// The session moved since /spec-manager was typed at the repository top, in a folder of the
+// same repository too deep for the search: its module is the one around the session
+test('the module around a session that moved within the repository is found below the search depth', async () => {
+  const deep = `/repo${'/d'.repeat(SCAN_DEPTH + 2)}`
+  const tree: Tree = { '/repo': ['.git', 'pay', 'd'], '/repo/pay': ['openspec'], [deep]: ['openspec', 'src'], [`${deep}/src`]: [] }
+  const place = { cwd: '/repo', base: '/repo' }
+  expect((await discoverIn(repo(tree).$, place)).paths).toEqual(['/repo/pay'])
+  const { $ } = repo(tree, { cwd: `${deep}/src` })
+  expect(await discoverIn($, place)).toEqual({ base: '/repo', inside: deep, paths: [deep, '/repo/pay'], isCut: false })
+  // Where `openspec init` is run: the session's folder itself
+  expect(await openspecAppeared(repo(tree, { cwd: deep }).$, place)).toBe(true)
+  expect(await openspecAppeared($, place)).toBe(false)
+})
+
+// The session moved where /spec-manager was never typed, each place with a module of its
+// own: nothing there is listed, and the module the command was typed in stays the one shown
+test('a session gone to another repository is not followed, the command was typed elsewhere', async () => {
+  const tree: Tree = {
+    '/repo': ['.git', 'pay'],
+    '/repo/pay': ['openspec', 'clone'],
+    '/repo/pay/clone': ['.git', 'openspec', 'src'],
+    '/repo/pay/clone/src': ['openspec'],
+    '/two': ['.git', 'openspec'],
+    '/plain': ['openspec'],
+    // A home folder kept in git: the top of both folders below, which are two projects
+    '/home/u': ['.git', 'pay', 'evil'],
+    '/home/u/pay': ['openspec'],
+    '/home/u/evil': ['openspec'],
+  }
+  const inRepo = { cwd: '/repo/pay', base: '/repo' }
+  const inHome = { cwd: '/home/u/pay', base: '/home/u' }
+  for (const [cwd, place] of [
+    ['/two', inRepo],
+    ['/plain', inRepo],
+    ['/repo/pay/clone', inRepo],
+    ['/repo/pay/clone/src', inRepo],
+    ['/home/u/evil', inHome],
+  ] as const) {
+    const { $, listed } = repo(tree, { cwd })
+    const found = await discoverIn($, place)
+    expect(found).toEqual({ base: place.base, inside: place.cwd, paths: [place.cwd], isCut: false })
+    await openspecAppeared($, place)
+    // The clone below the start is listed once by the search, which sees its `.git`
+    const isThere = (path: string) => path === cwd || path.startsWith(`${cwd}/`)
+    expect(listed.filter(isThere)).toEqual(cwd === '/repo/pay/clone' ? [cwd] : [])
+  }
+})
+
+test("a session's folder that cannot be read leaves the search where the command was typed", async () => {
+  const { $ } = repo({ '/repo': ['.git', 'pay'], '/repo/pay': ['openspec'] })
+  $.session.cwd = async () => {
+    throw new Error('no working directory')
+  }
+  const place = { cwd: '/repo/pay', base: '/repo' }
+  expect(await discoverIn($, place)).toEqual({ base: '/repo', inside: '/repo/pay', paths: ['/repo/pay'], isCut: false })
+  expect(await openspecAppeared($, place)).toBe(true)
+})
+
+// A clone made over the folder /spec-manager was typed in makes it another repository's:
+// its module is no longer one of this one, whether the session is still there or not
+test('the folder the command was typed in, become another repository, is no module of this one', async () => {
+  for (const cwd of ['/repo/lib/src', '/two']) {
+    const tree: Tree = { '/repo': ['.git', 'pay', 'lib'], '/repo/pay': ['openspec'], '/repo/lib': ['openspec', 'src'], '/repo/lib/src': [], '/two': ['.git'] }
+    const { $ } = repo(tree, { cwd })
+    const place = { cwd: '/repo/lib/src', base: '/repo' }
+    expect(await discoverIn($, place)).toEqual({ base: '/repo', inside: '/repo/lib', paths: ['/repo/pay', '/repo/lib'], isCut: false })
+    tree['/repo/lib'] = ['.git', 'openspec', 'src']
+    expect(await discoverIn($, place)).toEqual({ base: '/repo', inside: undefined, paths: ['/repo/pay'], isCut: false })
+  }
 })
 
 test("a module's fingerprint lists the folders of one level together, and stays the same for the same tree", async () => {

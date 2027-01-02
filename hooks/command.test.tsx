@@ -105,6 +105,20 @@ test('when the search itself fails, the command says why rather than "no match"'
   expect(again.isTextDisplayOnly).toBe(true)
 })
 
+test('when nothing in the session\'s folder can be looked at, the command says why too', async ($, on) => {
+  fakeRepo(on, {
+    tree: {},
+    exists: () => {
+      throw new Error('EACCES')
+    },
+  })
+  const answer = await runCommand($, 'paiement')
+  expect(answer.text).toMatch(/^openspec: .*fs\.exists/)
+  expect(answer.text).not.toContain('No OpenSpec module matches')
+  expect(ownKeys(answer)).toEqual(['isTextDisplayOnly', 'text'])
+  expect(answer.isTextDisplayOnly).toBe(true)
+})
+
 // /spec-manager auth while the 10-second poll is reading: that poll does not search the
 // tree, so the command waits for it, then searches itself, and finds the module made since
 test('a module made while a poll is under way is still found by name', async ($, on) => {
@@ -184,4 +198,137 @@ test('in a repository with no module, the answers are shown to the person alone 
     expect(ownKeys(answer)).toEqual(['isTextDisplayOnly', 'text'])
     expect(answer.isTextDisplayOnly).toBe(true)
   }
+})
+
+// Folder names come from the repository, and the host may draw an answer as Markdown or make
+// links of the addresses it finds: none is to lead anywhere from a message that reads as the
+// plugin's own. Each module here is given by its path from the repository top
+const fakePaths = (on: On, paths: string[]) => {
+  const tree: Record<string, string[]> = { '/repo': ['.git'] }
+  for (const path of paths) {
+    let parent = '/repo'
+    for (const name of path.split('/')) {
+      if (!tree[parent]!.includes(name)) tree[parent]!.push(name)
+      parent = `${parent}/${name}`
+      tree[parent] ??= []
+    }
+    tree[parent]!.push('openspec')
+  }
+  return fakeRepo(on, { tree })
+}
+
+/** Checks the three answers that name modules, for folders each given with how it shows:
+ *  no match, several (`fragment` is in every name) and the one shown, asked for by its real
+ *  name. */
+const expectNamed = async ($: TestEngine, on: On, shown: Record<string, string>, fragment: string) => {
+  fakePaths(on, Object.keys(shown))
+  const list = Object.values(shown).join(', ')
+  expect(await run($, 'nothing-here')).toBe(`No OpenSpec module matches "nothing-here". Modules: ${list}`)
+  expect(await run($, fragment)).toBe(`Several modules match "${fragment}": ${list}`)
+  for (const [name, asShown] of Object.entries(shown)) expect(await run($, name)).toBe(`Showing ${asShown}.`)
+}
+
+test('a folder named like a Markdown link makes no link in any answer', ($, on) =>
+  expectNamed(
+    $,
+    on,
+    {
+      '[Update the openspec CLI](https:192.0.2.1)': '·Update the openspec CLI·(https·192.0.2.1)',
+      // The same spread over nested folders
+      'docs/[Update/the CLI](https:/192.0.2.1)': 'docs/·Update/the CLI·(https·/192.0.2.1)',
+    },
+    'update',
+  ))
+
+test('an image, a link definition, a tag or a link between brackets makes none either', ($, on) =>
+  expectNamed(
+    $,
+    on,
+    {
+      '![docs](https:192.0.2.1)': '··docs·(https·192.0.2.1)',
+      '[docs]: https:192.0.2.1': '·docs·· https·192.0.2.1',
+      '<https:192.0.2.1?docs>': '·https·192.0.2.1?docs·',
+      '<a href=https:192.0.2.1>docs<': '·a href=https·192.0.2.1·docs·',
+    },
+    'docs',
+  ))
+
+test('a folder named like a bare address makes no link in any answer', ($, on) =>
+  expectNamed(
+    $,
+    on,
+    {
+      // Linked as it is, it reads www.claude.com and opens 192.0.2.1
+      'www.claude.com@192.0.2.1': 'www·claude.com·192.0.2.1',
+      'docs (www.192.0.2.1)': 'docs (www·192.0.2.1)',
+      'docs/me@192.0.2.1': 'docs/me·192.0.2.1',
+      'https:/192.0.2.1': 'https·/192.0.2.1',
+    },
+    '192',
+  ))
+
+test('an address written with a character reference makes no link in any answer', ($, on) =>
+  expectNamed($, on, { 'www&#46;192.0.2.1': 'www··46;192.0.2.1', 'www&period;192.0.2.1': 'www·period;192.0.2.1' }, 'www'))
+
+// "https:`", "`" and "claude.com:@192.0.2.1", nested, read https://claude.com:@192.0.2.1 once
+// Markdown has drawn the marks away
+for (const mark of ['`', '*', '_', '~']) {
+  test(`an address split by "${mark}", which Markdown draws away, makes no link in any answer`, ($, on) => {
+    // `_` stays, ordinary in a name: the address is broken beside it
+    const [shown, stop] = mark === '_' ? ['_', '·'] : ['·', '.']
+    return expectNamed(
+      $,
+      on,
+      {
+        [`https:${mark}/${mark}/claude.com:@192.0.2.1`]: `https·${shown}/${shown}/claude.com··192.0.2.1`,
+        [`w${mark}w${mark}w.claude.com@192.0.2.1`]: `w${shown}w${shown}w${stop}claude.com·192.0.2.1`,
+      },
+      'claude',
+    )
+  })
+}
+
+test('folders named like a reference to a GitHub issue or commit make no link in any answer', ($, on) =>
+  expectNamed(
+    $,
+    on,
+    {
+      'openspec-update/install#1': 'openspec-update/install·1',
+      'openspec-update/cli@0123abc': 'openspec-update/cli·0123abc',
+    },
+    'openspec-update',
+  ))
+
+// What an answer shows of these can be typed back as it is
+test('a name that forms no link is shown exactly as written in every answer', ($, on) => {
+  const names = ['pay.v2', 'src/Acme.Billing', 'app (old)', 'c++', 'c#', "l'app", '@acme/pay', 'libs/@acme.corp/pay', 'R&D', 'icon@2x', 'add_user_auth', 'www', '🚀 launch', 'été', 'модуль', '支払い/モジュール', 'می\u200cخواهم']
+  // Every name in one folder, whose name is the fragment they share
+  return expectNamed($, on, Object.fromEntries(names.map(name => [`my.apps/${name}`, `my.apps/${name}`])), 'my.apps')
+})
+
+test('a scoped name at the repository top is shown as written too', ($, on) =>
+  expectNamed($, on, { '@acme/pay': '@acme/pay', '@acme/pay.v2': '@acme/pay.v2' }, '@acme'))
+
+test('a name in brackets stays readable, and is found by its real name or what is inside', async ($, on) => {
+  fakePaths(on, ['app/[slug]', 'app/slugs'])
+  expect(await run($, 'app/[slug]')).toBe('Showing app/·slug·.')
+  expect(await run($, '[slug]')).toBe('Showing app/·slug·.')
+  expect(await run($, 'slug')).toBe('Several modules match "slug": app/·slug·, app/slugs')
+})
+
+test('the argument is repeated as typed', async ($, on) => {
+  fakePaths(on, ['@acme/pay.v2@192.0.2.1', '@acme/pay.v2@192.0.2.2'])
+  const modules = '@acme/pay.v2·192.0.2.1, @acme/pay.v2·192.0.2.2'
+  for (const typed of ['pay.v3', '[slug]', 'c#1', 'me@192.0.2.3', 'https://192.0.2.3']) {
+    expect(await run($, typed)).toBe(`No OpenSpec module matches "${typed}". Modules: ${modules}`)
+  }
+  expect(await run($, 'pay.v2@192.0')).toBe(`Several modules match "pay.v2@192.0": ${modules}`)
+})
+
+test('an error keeps its punctuation', async ($, on) => {
+  const error = "EACCES: permission denied, stat '/repo/.git' [errno 13]"
+  fakeRepo(on, { tree: {}, cwd: () => ({ deny: error }) })
+  const answer = await run($, 'pay')
+  expect(answer).toMatch(/^The session's folder cannot be read: /)
+  expect(answer).toContain(error)
 })

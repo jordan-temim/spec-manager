@@ -3,6 +3,8 @@
 
 import type { EngineInterface } from 'claude-code'
 
+import type { Place, TypedPlace } from '../types'
+
 export type Entry = Awaited<ReturnType<EngineInterface['fs']['list']>>[number]
 
 export const isPlainDir = (entry: Pick<Entry, 'kind' | 'isLink'>) => entry.kind === 'dir' && !entry.isLink
@@ -13,12 +15,14 @@ export async function listDir($: EngineInterface, dir: string): Promise<Entry[]>
   return $.fs.list(dir).catch(() => [])
 }
 
-/** The session's folder, with `/` between its folders on Windows too: every path the
- *  pane builds, compares and walks up is written that way. Only a Windows path (a drive,
+/** An absolute path with `/` between its folders on Windows too: every path the pane
+ *  builds, compares and walks up is written that way. Only a Windows path (a drive,
  *  `C:\`, or a share, `\\server`) is rewritten: elsewhere `\` may be part of a name. */
+export const slashed = (path: string) => (/^(?:[A-Za-z]:\\|\\\\)/.test(path) ? path.replace(/\\/g, '/') : path)
+
+/** The session's folder, written as every path of the pane. */
 export async function sessionFolder($: EngineInterface): Promise<string> {
-  const cwd = await $.session.cwd()
-  return /^(?:[A-Za-z]:\\|\\\\)/.test(cwd) ? cwd.replace(/\\/g, '/') : cwd
+  return slashed(await $.session.cwd())
 }
 
 /** Whether the folder is a whole disk or a home folder (/, /home/<you>, /Users/<you>,
@@ -98,6 +102,39 @@ export async function repoTopOf($: EngineInterface, cwd: string): Promise<string
     if (await $.fs.exists(`${dir}/.git`)) return dir
   }
   return cwd
+}
+
+/** The folder the search for modules starts at: the repository top, or the folder itself
+ *  below a home folder or a whole disk kept in git. */
+export const searchStart = ({ cwd, base }: Place) => (isBroadFolder(base) ? cwd : base)
+
+export const isSamePlace = (a?: TypedPlace, b?: TypedPlace) => a?.cwd === b?.cwd && a?.base === b?.base
+
+/** Whether two places are in one repository, searched from one folder. The top alone does
+ *  not tell: a home folder kept in git is the top of every project in it with no `.git`. */
+export const isSameSearch = (a: TypedPlace, b: TypedPlace) => {
+  if (a.base === undefined || b.base === undefined) return false
+  return a.base === b.base && searchStart({ cwd: a.cwd, base: a.base }) === searchStart({ cwd: b.cwd, base: b.base })
+}
+
+/** Where the session sits now, which may be another repository than the one
+ *  `/spec-manager` was typed in. */
+export async function placeNow($: EngineInterface): Promise<Place> {
+  const cwd = await sessionFolder($)
+  return { cwd, base: await repoTopOf($, cwd) }
+}
+
+/**
+ * The folder whose module is the one the session sits in: the session's folder by now
+ * while it is still in the repository `/spec-manager` was typed in, searched from the same
+ * start. Gone elsewhere, or unreadable, it is never looked around: the folder the command
+ * was typed in stands for it, unless that one became another repository's (a clone made
+ * over it).
+ */
+export async function folderWithin($: EngineInterface, place: Place): Promise<string | undefined> {
+  const now = await placeNow($).catch(() => undefined)
+  if (now && isSameSearch(now, place)) return now.cwd
+  return (await repoTopOf($, place.cwd)) === place.base ? place.cwd : undefined
 }
 
 /** The module the folder sits in: the nearest folder upward, up to `top`, holding an

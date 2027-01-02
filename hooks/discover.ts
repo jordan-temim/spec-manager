@@ -3,15 +3,17 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import { AT_ONCE, SCAN_DEPTH, SCAN_MAX_DIRS, SIGNATURE_DEPTH, SKIPPED_DIRS } from './config'
-import { hasOwnOpenspec, isBroadFolder, isModuleDir, isOpenspecRoot, isPlainDir, isSharedFolder, listDir, moduleAround, repoTopOf, sessionFolder } from './files'
+import { AT_ONCE, MAX_MODULES, SCAN_DEPTH, SCAN_MAX_DIRS, SIGNATURE_DEPTH, SKIPPED_DIRS } from './config'
+import { folderWithin, hasOwnOpenspec, isBroadFolder, isModuleDir, isOpenspecRoot, isPlainDir, isSharedFolder, listDir, moduleAround, searchStart } from './files'
 import { isPlainName } from './model'
 import { pool } from './pool'
 import type { Discovery } from './session'
+import type { Place } from '../types'
 
 /**
  * Every folder holding an openspec/ of its own, a few levels below the repository top,
- * plus the module the session's folder sits in.
+ * plus the module the session's folder sits in. Only the repository `/spec-manager` was
+ * typed in (`place`) is searched: a session gone to another one since is not followed.
  *
  * The tree is walked level by level, a few folders listed at a time. Each level is cut to
  * what is left of the folder budget before any of it is listed, so where a large
@@ -19,19 +21,22 @@ import type { Discovery } from './session'
  * the order of a one-by-one walk.
  *
  * A home folder or a whole disk is never searched whole, even as the repository top (a
- * home folder kept in git): the search starts at the session's folder, and stays in it
- * when that is such a folder too. A repository nested below the start (a folder holding
- * its own `.git`) is not searched: its modules are its own repository's.
+ * home folder kept in git): the search starts at the folder the command was typed in, and
+ * stays in it when that is such a folder too. A repository nested below the start (a
+ * folder holding its own `.git`) is not searched: its modules are its own repository's.
+ *
+ * At most `MAX_MODULES` are kept, the first in that order, always with the one the
+ * session's folder sits in.
  */
-export async function discover($: EngineInterface): Promise<Omit<Discovery, 'at'>> {
-  const cwd = await sessionFolder($)
-  const base = await repoTopOf($, cwd)
-  const inside = await moduleAround($, cwd, base)
+export async function discover($: EngineInterface, place: Place): Promise<Omit<Discovery, 'at' | 'place'>> {
+  const { base } = place
+  const folder = await folderWithin($, place)
+  const inside = folder === undefined ? undefined : await moduleAround($, folder, base)
 
   // `place`: the folder's index at each level from the top, to sort in walk order
   type Folder = { dir: string; place: number[] }
   const modules: Folder[] = []
-  const from = isBroadFolder(base) ? cwd : base
+  const from = searchStart(place)
   // A folder every user may write in is never listed, at the start or on the way down
   let level: Folder[] = isSharedFolder(from) ? [] : [{ dir: from, place: [] }]
   let visited = 0
@@ -49,7 +54,7 @@ export async function discover($: EngineInterface): Promise<Omit<Discovery, 'at'
       const entries = listings[i] ?? []
       // A folder below the start holding a `.git` of its own (a git submodule, a repository
       // cloned inside this one) is another repository: neither a module of this one nor
-      // searched. A session opened in it takes it as its own repository top
+      // searched. /spec-manager typed in it takes it as its own repository top
       if (folder.place.length > 0 && entries.some(entry => entry.name === '.git')) return
       if (entries.some(e => e.name === 'openspec' && isPlainDir(e))) modules.push(folder)
       entries
@@ -73,7 +78,10 @@ export async function discover($: EngineInterface): Promise<Omit<Discovery, 'at'
     .sort(inWalkOrder)
     .map(folder => folder.dir)
   if (inside && !paths.includes(inside)) paths.unshift(inside)
-  return { base, inside, paths, isCut }
+  if (paths.length <= MAX_MODULES) return { base, inside, paths, isCut }
+  const kept = paths.slice(0, MAX_MODULES)
+  if (inside && !kept.includes(inside)) kept[MAX_MODULES - 1] = inside
+  return { base, inside, paths: kept, isCut, isCapped: true }
 }
 
 /**
@@ -116,12 +124,12 @@ export async function signature($: EngineInterface, moduleDir: string): Promise<
   return parts.join('|')
 }
 
-/** Whether an openspec/ appeared where `openspec init` is run: the session's folder or
- *  the repository top. Checked often while no module exists, instead of walking the tree. */
-export async function openspecAppeared($: EngineInterface, base: string): Promise<boolean> {
-  const cwd = await sessionFolder($)
-  for (const dir of new Set([cwd, base])) {
-    if (await isModuleDir($, dir)) return true
+/** Whether an openspec/ appeared where `openspec init` is run: the session's folder, while
+ *  in the repository `/spec-manager` was typed in, or the repository top. Checked often
+ *  while no module exists, instead of walking the tree. */
+export async function openspecAppeared($: EngineInterface, place: Place): Promise<boolean> {
+  for (const dir of new Set([await folderWithin($, place), place.base])) {
+    if (dir !== undefined && (await isModuleDir($, dir))) return true
   }
   return false
 }

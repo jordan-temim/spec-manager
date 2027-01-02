@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { ago, clip, columnsOf, keysOf } from './format'
+import { ago, clip, columnsOf, keysOf, linkless } from './format'
 import { parentOf } from './files'
 import { pool } from './pool'
 
@@ -85,6 +85,44 @@ describe('clip', () => {
     // A wide character that would end past the room is left out whole
     expect(clip('ab漢', 3)).toBe('ab…')
     expect(clip('ab漢', 4)).toBe('ab漢')
+  })
+
+  // A surface draws them one after the other: counted as one, a name of them would wrap
+  test('emoji joined into no known picture take the columns of each', () => {
+    const chain = Array(10).fill('\u{1F680}').join('\u200D')
+    expect(columnsOf(chain)).toBe(20)
+    expect(clip(`${chain}ab`, 12)).toBe('…')
+  })
+})
+
+describe('a folder name that makes no link', () => {
+  // Each mark alone: what it guards must not hang on another mark being there too
+  test('the marks of Markdown, of HTML and of a scheme are replaced wherever they stand', () => {
+    for (const mark of '[]<>!:\\*~`') expect(linkless(`a${mark}b`)).toBe('a·b')
+  })
+  test('the full stop after www, whatever comes before it or hides in it', () => {
+    for (const www of ['www', 'WWW', 'docs www', '(www', '支払いwww', 'awww', '_www_', 'w_w_w', 'ww\u200bw', 'www\u00ad\u2060']) expect(linkless(`${www}.a.b`)).toBe(`${www}·a.b`)
+    for (const name of ['www', 'www/a.b', 'ww.a', 'www-a.b']) expect(linkless(name)).toBe(name)
+  })
+  test('the @ of an email or of a commit, not the one of a scope or a version', () => {
+    expect(linkless('me@192.0.2.1')).toBe('me·192.0.2.1')
+    expect(linkless('docs/me_@_192_.0.2.1')).toBe('docs/me_·_192_.0.2.1')
+    expect(linkless('me\u200b@\u200b192.0.2.1')).toBe('me\u200b·\u200b192.0.2.1')
+    expect(linkless('@me@192.0.2.1')).toBe('@me·192.0.2.1')
+    expect(linkless('owner/repo@0123abc')).toBe('owner/repo·0123abc')
+    expect(linkless('owner/repo@_0123abc_')).toBe('owner/repo·_0123abc_')
+    for (const name of ['@acme/pay.v2', 'libs/@acme.corp/pay', 'icon@2x', 'react@18', 'pay @home.v2']) expect(linkless(name)).toBe(name)
+  })
+  test('the # of an issue, not the one of a language', () => {
+    expect(linkless('owner/repo#12')).toBe('owner/repo·12')
+    expect(linkless('owner/repo#_1_')).toBe('owner/repo·_1_')
+    expect(linkless('owner/repo#\u200b1')).toBe('owner/repo·\u200b1')
+    for (const name of ['c#', 'src/c#/pay', '#shared']) expect(linkless(name)).toBe(name)
+  })
+  test('the & of a character reference, not the one between words', () => {
+    expect(linkless('www&period;a')).toBe('www·period;a')
+    expect(linkless('www&#x2e;a')).toBe('www·#x2e;a')
+    for (const name of ['R&D', 'a & b; c']) expect(linkless(name)).toBe(name)
   })
 })
 

@@ -16,13 +16,13 @@ The pane is part of Claude Code's interface, and how Claude Code handles what it
 
 The last module you picked in each repository, in Claude Code's plugin storage on your machine: the repository's path, and the module's. Nothing prunes it, and removing the plugin may leave it there. The plugin stores nothing else.
 
-While a session runs, what the pane shows (the modules found and what it read of them) is held in that session's plugin state, in memory. Claude Code lets other plugins you installed read that state; it is dropped when the session ends.
+While a session runs, what the pane shows (the modules found and what it read of them) and the folders the session started in and you typed `/spec-manager` in, with their repositories', are held in that session's plugin state, in memory. Claude Code lets other plugins you installed read that state; it is dropped when the session ends.
 
 ## What it sends
 
 The plugin itself sends nothing. What `/spec-manager` answers is shown to you and never sent to the model, on Claude Code 2.1.353, the version it is tested on; some older versions send it to the model.
 
-The `openspec` command the pane runs is the OpenSpec CLI you installed; what it does is up to OpenSpec. The pane runs it with `OPENSPEC_TELEMETRY=0` and `DO_NOT_TRACK=1`, which turn its telemetry off. A repository whose `openspec/config.yaml` links presets has `openspec` download them with `git` from where that file says, as it would for any `openspec` command you run there. That normally suffices for telemetry, but a wrapper or a version manager between Claude Code and OpenSpec can set the environment again: it is up to each user to check their machine, and to turn telemetry off in OpenSpec's own config too if they want it off for their own commands.
+The `openspec` command the pane runs is the OpenSpec CLI you installed; what it does is up to OpenSpec. The pane runs it with `OPENSPEC_TELEMETRY=0` and `DO_NOT_TRACK=1`, which turn its telemetry off. A repository whose `openspec/config.yaml` links presets has `openspec` download them with `git` from where that file says, as it would for any `openspec` command you run there; the pane lets it do so only when you type `/spec-manager`, and otherwise runs it with `git` blocked. Turning telemetry off this way normally suffices for telemetry, but a wrapper or a version manager between Claude Code and OpenSpec can set the environment again: it is up to each user to check their machine, and to turn telemetry off in OpenSpec's own config too if they want it off for their own commands.
 
 ## Questions
 

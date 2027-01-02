@@ -12,8 +12,9 @@ Every `process` in the code must be `$.process.run([...], {...})`, its command w
 out in the source, word for word one of ALLOWED: a command assembled from variables could
 be anything, and `process` reached any other way ($ under another name, destructured,
 optional chaining, a name written with a `\\u` escape) would hide its calls. Each openspec
-run passes `env: OPENSPEC_ENV` (its telemetry off) once, and every run one `timeoutMs`
-with a value.
+run passes `env: OPENSPEC_ENV` (its telemetry off, git refused) once, and every run one
+`timeoutMs` with a value. `openspec list --json` alone may pass OPENSPEC_ENV_DOWNLOADS,
+which lets git download presets, and the code may hold one such run.
 
 Comments, strings and regular expressions are read as such, to find the calls and read
 their commands and options: a call in a comment is not one, an apostrophe in a comment
@@ -260,8 +261,13 @@ def words(argv):
     return tuple(out)
 
 
-def init_problems(init, command):
-    """What is wrong with a run's options, read with strings and comments blanked"""
+# The one command that may let git download presets, once in the code
+MAY_DOWNLOAD = ("openspec", "list", "--json")
+
+
+def init_problems(init, command, env="OPENSPEC_ENV"):
+    """What is wrong with a run's options, read with strings and comments blanked. `env`:
+    the environment an openspec run has to pass"""
     problems = []
     keys = re.findall(r"(?<![\w$.])(\w+)\s*(?=[:,}])", init)
     if keys.count("timeoutMs") != 1:
@@ -269,7 +275,7 @@ def init_problems(init, command):
     elif re.search(r"\btimeoutMs\s*:\s*(?:undefined|null|0+|-[\w.]*|Infinity)\s*[,}]", init):
         problems.append(f"{command} runs with a timeoutMs that sets no limit")
     if command.startswith("openspec"):
-        if keys.count("env") != 1 or not re.search(r"\benv\s*:\s*OPENSPEC_ENV\s*[,}]", init):
+        if keys.count("env") != 1 or not re.search(rf"\benv\s*:\s*{env}\s*[,}}]", init):
             problems.append(f"{command} runs without env: OPENSPEC_ENV, once")
     if re.search(r"\.\.\.", init):
         problems.append(f"{command} spreads its options: what it passes cannot be read")
@@ -324,6 +330,7 @@ def module_problems(root, files):
 
 def check(root):
     problems, runs = [], 0
+    downloads = []  # where a run lets git download
     files = sources(root)
     problems += module_problems(root, files)
     for file in files:
@@ -397,7 +404,13 @@ def check(root):
             if object_end < 0 or not re.fullmatch(r"[\s,]*\)", bare[object_end:call_end]):
                 problems.append(f"{where}: {' '.join(command[:2])} runs without its options written out as an object")
                 continue
-            for problem in init_problems(options, " ".join(command[:2])):
+            env = "OPENSPEC_ENV"
+            if command == MAY_DOWNLOAD and re.search(r"\benv\s*:\s*OPENSPEC_ENV_DOWNLOADS\b", options):
+                env = "OPENSPEC_ENV_DOWNLOADS"
+                downloads.append(where)
+                if len(downloads) > 1:
+                    problems.append(f"{where}: a second run that lets git download, after {downloads[0]}")
+            for problem in init_problems(options, " ".join(command[:2]), env):
                 problems.append(f"{where}: {problem}")
         # Any other `process` in the code: $ under another name, destructured, optional
         # chaining, $.process kept aside or another of its calls. Its calls would go unseen

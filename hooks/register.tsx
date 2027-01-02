@@ -5,10 +5,11 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { PANE, TITLE } from './config'
+import { linkless, oneLine } from './format'
 import { ALL, matchModule, moduleName } from './model'
 import { renderPane } from './pane'
-import { arm, lastError, paneOpen, refresh, select } from './refresh'
-import { endedKey, handOver, sessionOf, sessions, stopTimers } from './session'
+import { arm, keepStart, lastError, openHere, paneOpen, readAsked, refresh, restorePlace, select } from './refresh'
+import { endedKey, handOver, sessionOf, sessions, stopReading } from './session'
 import type { Session } from './session'
 import type { HelpTab } from '../types'
 
@@ -36,9 +37,13 @@ async function findModule($: EngineInterface, s: Session, arg: string) {
   return match()
 }
 
+/** A folder's name in the command's answers. It is the repository's own: it writes no line
+ *  and makes no link in a message that reads as the plugin's. */
+const shownName = (name: string) => linkless(oneLine(name))
+
 export const register: Register = on => {
   // A session ended by /clear or a resume hands its state over to the session that goes
-  // on in this process; any other end stops its timers
+  // on in this process; any other end stops its timers and the refresh under way
   // Whatever fails, next(e) is still called: this hook never holds the end up.
   on('session.end', async ($, e, next) => {
     // endedKey catches the engine's refusals itself; a failure all the same falls back
@@ -47,21 +52,24 @@ export const register: Register = on => {
     const ended = sessions.get(key)
     sessions.delete(key)
     if (ended && (e.reason === 'clear' || e.reason === 'resume')) handOver(ended, (ms, fn) => $.clock.after(ms, fn))
-    else if (ended) stopTimers(ended)
+    else if (ended) stopReading(ended)
     return next(e)
   })
 
   // The pane never opens by itself: a session start only registers /spec-manager, and
   // nothing in the repository is listed, read or run until that command. A start that
   // comes again while the pane is up (a reload, an enable, a worker respawn) finds its
-  // timers gone and resumes the polling.
+  // timers gone and resumes the polling, in the repository /spec-manager was typed in; that
+  // one not known, it waits for the command.
   // Whatever fails, next(e) is still called: this hook never holds the session up.
   on('session.start', async ($, e, next) => {
     try {
       await $.command.register({ name: 'spec-manager', description: 'Show the Spec Manager pane (OpenSpec changes)' })
+      await keepStart($, e.cwd).catch(ignore)
       const s = await sessionOf($)
       const closes = s.closes
       const open = await paneOpen($, s.hasOpened)
+      if (open) await restorePlace($, s)
       // Closed while the engine was asked: it stays closed. Up but drawn nowhere yet:
       // nothing is read until a surface draws it, which arms it
       if (open && s.closes === closes) {
@@ -74,17 +82,13 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A closed pane reads nothing more: its polling and clock stop, until /spec-manager
-  // opens it again
+  // A closed pane reads nothing more: its polling, its clock and the refresh under way
+  // stop, until /spec-manager opens it again
   on('ui.close', { id: 'spec-manager' }, async ($, e, next) => {
     // Stopped before the close goes on, so an arm() still waiting sees it closed. A
     // session that cannot be found has nothing to stop
     const s = await sessionOf($).catch(() => undefined)
-    if (s) {
-      s.hasOpened = false
-      s.closes++
-      stopTimers(s)
-    }
+    if (s) stopReading(s)
     return next(e)
   })
 
@@ -94,20 +98,31 @@ export const register: Register = on => {
   on('command.run', { command: 'spec-manager' }, async ($, e) => {
     const s = await sessionOf($)
     const arg = e.args.trim()
+    // Typed here, so for this repository alone: the pane searches no other, wherever the
+    // session's folder goes next
+    const unread = await openHere($, s)
     s.hasOpened = true
     const opened = await $.ui.open({ id: PANE, title: TITLE })
     // A pane no surface draws yet (none attached) polls nothing: its first drawing arms it.
     // Opened again after a close, what it last read is old: read afresh at once. The bare
-    // command reads everything afresh itself, below
-    if (s.timers.length === 0 && opened?.isPlaced !== false) await arm($, s, arg !== '')
+    // command reads everything afresh itself, below. Its folder unreadable, it asks for it
+    // again at once
+    if (s.timers.length === 0 && opened?.isPlaced !== false) await arm($, s, arg !== '' || !s.place)
     // Leave the help page: it would hide the module or overview the command shows
     await update($, help, () => '')
+
+    // The session's folder unreadable, nothing says which repository this is: the pane stays
+    // on the one the command was typed in before. With none, it reads nothing until the
+    // folder can be read and is where the session started, or the command is typed again
+    if (unread !== undefined && !s.place) return say(`${unread}\nType /spec-manager again.`)
+    const answer = (text: string) =>
+      say(unread === undefined ? text : `${text}\n${unread}\nThe pane stays where the command was last typed: ${shownName(s.place?.cwd ?? '')}. Type /spec-manager again.`)
 
     if (arg === '') {
       s.discovery = undefined
       s.isReset = true
-      void refresh($, s, { force: true }).catch(ignore)
-      return say('Spec Manager pane opened.')
+      void refresh($, s, { force: true, asked: 'all' }).catch(ignore)
+      return answer('Spec Manager pane opened.')
     }
 
     const match = await findModule($, s, arg)
@@ -115,15 +130,17 @@ export const register: Register = on => {
     if (!match || !discovery) {
       // The search itself failed: say why rather than "no match"
       const error = await lastError($)
-      return say(error ? `openspec: ${error}` : `No OpenSpec module matches "${arg}".`)
+      return answer(error ? `openspec: ${oneLine(error)}` : `No OpenSpec module matches "${arg}".`)
     }
-    if (discovery.paths.length === 0) return say('No OpenSpec module in this repository (no openspec/ folder).')
-    const nameOf = (path: string) => moduleName(discovery.base, path)
-    if (match.kind === 'several') return say(`Several modules match "${arg}": ${match.paths.map(nameOf).join(', ')}`)
-    if (match.kind === 'none') return say(`No OpenSpec module matches "${arg}". Modules: ${discovery.paths.map(nameOf).join(', ')}`)
+    if (discovery.paths.length === 0) return answer('No OpenSpec module in this repository (no openspec/ folder).')
+    const nameOf = (path: string) => shownName(moduleName(discovery.base, path))
+    if (match.kind === 'several') return answer(`Several modules match "${arg}": ${match.paths.map(nameOf).join(', ')}`)
+    if (match.kind === 'none') return answer(`No OpenSpec module matches "${arg}". Modules: ${discovery.paths.map(nameOf).join(', ')}`)
     // "all" with a single module shows that module
-    const shown = await select($, s, match.path)
-    return say(shown === ALL ? 'Showing every OpenSpec module.' : `Showing ${nameOf(shown)}.`)
+    const shown = await select($, s, match.path, true)
+    // Typed, it also lets openspec download the presets missing there, and there alone
+    readAsked($, s, match.path === ALL ? 'all' : [match.path])
+    return answer(shown === ALL ? 'Showing every OpenSpec module.' : `Showing ${nameOf(shown)}.`)
   })
 
   // The matcher is written out: the validator reads it from this file's own literals

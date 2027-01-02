@@ -4,12 +4,13 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderChildren } from 'claude-code'
 
-import { ago, clip, fileUrl, keysOf, mdHref, mdText, plural } from './format'
+import { SECTION_ROWS } from './config'
+import { ago, clip, cutText, fileUrl, keysOf, mdHref, mdText, plural } from './format'
 import { FRAME_INSET } from './kit'
 import type { Kit } from './kit'
 import { percentDone, steps } from './model'
 import { BAR_H, BAR_W, BLUE, CLAY, MUTED, TAB_H, barSvg, stepperSvg, stepperWidth, turnColor } from './svg'
-import type { Change, Progress, SectionTask, Task } from '../types'
+import type { Change, Progress, Section, SectionTask, Task, UnshownSpecs } from '../types'
 
 // Every file that reads or writes a piece of state declares its atom itself: the
 // validator only follows atoms declared in the file's own consts
@@ -44,7 +45,28 @@ export type ChangeContext = {
   /** Only the overview's light read is at hand: no digest yet. */
   isLight: boolean
   now?: number
+  /** How many rows the change's lists may still draw: each list takes its own from it. */
+  rows: { left: number }
 }
+
+/** The first items of a list the change has rows left for, and how many that leaves out,
+ *  added to those its read left out. `rowsOf`: the rows an item counts for. */
+function take<T>({ rows }: ChangeContext, items: T[], leftOut = 0, rowsOf: (item: T) => number = () => 1): { shown: T[]; hidden: number } {
+  let count = 0
+  while (count < items.length && rowsOf(items[count]!) <= rows.left) rows.left -= rowsOf(items[count++]!)
+  return { shown: items.slice(0, count), hidden: items.length - count + leftOut }
+}
+
+/** A task longer than the pane is wide counts for two rows, as it weighs in a drawing. */
+const taskRows = ({ bodyColumns }: Pick<ChangeContext, 'bodyColumns'>) => (task: Task) => (task.text.length > bodyColumns ? 2 : 1)
+
+// The engine draws 100,000 characters of a pane, its boxes' keys included, and nothing of
+// what comes after: the keys of long lists are kept short
+
+/** A path as a key: past `max` characters only its end, which tells it from its neighbours. */
+const keyEnd = (path: string, max: number) => (path.length > max ? path.slice(-max / 2) : path)
+/** A list's keys: the first words of each item tell it from the others. */
+const shortKeys = (prefix: string, texts: string[]) => keysOf(prefix, texts.map(text => cutText(text, 40)))
 
 /**
  * The chevron that opens or closes a block for the rest of the session. A press flips
@@ -139,19 +161,19 @@ const field = (ctx: ChangeContext, label: string, content: RenderChildren, { fil
  * `minWidth={0}` lets a shrinking box go below its content's width, so a long line ends
  * in "…" instead of running past the frame.
  */
-const taskRow = ({ kit: { Box, Text } }: ChangeContext, task: Task | SectionTask, color: string) => {
+const taskRow = ({ kit: { Box, Text, lineOf } }: ChangeContext, task: Task | SectionTask, color: string, key?: string) => {
   const isDone = 'isDone' in task ? task.isDone : undefined
   return (
-    <Box key={`task:${task.id}:${task.text}`} flexDirection="row" paddingLeft={2}>
+    <Box key={key} flexDirection="row" paddingLeft={2}>
       <Box flexShrink={0}>
         <Text color={color}>
           {isDone === undefined ? '' : isDone ? '✓ ' : '◦ '}
-          {task.id ? `${task.id} ` : ''}
+          {task.id ? `${lineOf(task.id)} ` : ''}
         </Text>
       </Box>
       <Box flexGrow={1} flexShrink={1} minWidth={0}>
         <Text dimColor={isDone === true} wrap="truncate-end">
-          {task.text}
+          {lineOf(task.text)}
         </Text>
       </Box>
     </Box>
@@ -163,7 +185,7 @@ const tasksField = (ctx: ChangeContext, change: Change) => {
   const { Text } = ctx.kit
   const summary = (
     <Text>
-      {change.sections.length} sections · {change.tasks.total} tasks
+      {change.sections.length + (change.leftOut?.sections ?? 0)} sections · {change.tasks.total} tasks
     </Text>
   )
   return field(ctx, 'Tasks', summary, { file: change.digest.files?.tasks })
@@ -175,6 +197,23 @@ const hint = ({ kit: { Box, Text } }: ChangeContext, text: string) => (
   </Box>
 )
 
+/** What the specs listed leave out, for you to go and see; false when nothing. How many,
+ *  never their names: one may be left out because its name would disguise the pane. */
+const unshownNotice = ({ kit: { Text } }: ChangeContext, unshown: UnshownSpecs | undefined) => {
+  if (!unshown) return false
+  const { folders, files, isUnread = false } = unshown
+  const what = [
+    folders > 0 && (folders === 1 ? '1 folder or link' : `${folders} folders or links`),
+    files > 0 && plural(files, isUnread ? 'spec file' : 'other file'),
+  ].filter(Boolean)
+  if (what.length === 0 && !isUnread) return false
+  return (
+    <Text color={BLUE}>
+      ⚠ Not {isUnread ? 'read' : 'shown'} here: {what.join(', ') || 'its specs'}. Review the change's folder
+    </Text>
+  )
+}
+
 /** The step is yours: what to do, in your colour. */
 const waitingOnYou = ({ kit: { Box, Text } }: ChangeContext, content: RenderChildren) => (
   <Box flexDirection="column" marginTop={1} paddingLeft={2}>
@@ -185,40 +224,64 @@ const waitingOnYou = ({ kit: { Box, Text } }: ChangeContext, content: RenderChil
   </Box>
 )
 
+type SectionState = { section: Section; id: string; isOpen: boolean; isOpenByDefault: boolean }
+
+/** The change's sections, and whether each is open: as the reader left it, else only the
+ *  section under way (during the review, every section starts closed). */
+function sectionStates({ modulePath, opened }: Pick<ChangeContext, 'modulePath' | 'opened'>, change: Change): SectionState[] {
+  const current = change.phase === 'review' ? undefined : change.sections.find(s => s.done < s.total)?.num
+  return change.sections.map(section => {
+    const id = `${modulePath}:${change.name}:${section.num}`
+    const isOpenByDefault = section.num === current
+    return { section, id, isOpen: opened[id] ?? isOpenByDefault, isOpenByDefault }
+  })
+}
+
+/** How many rows the change's lists ask for, drawn whole. */
+export function rowsWanted(ctx: Omit<ChangeContext, 'rows'>, change: Change): number {
+  const { specs, decisions, openQuestions } = change.digest
+  if (change.phase === 'planning') return 0
+  if (change.phase === 'ready') return specs.length
+  const plan = change.phase === 'review' ? specs.length + decisions.length + openQuestions.length : 0
+  const rowsOf = taskRows(ctx)
+  return sectionStates(ctx, change).reduce((rows, { section, isOpen }) => rows + SECTION_ROWS + (isOpen ? section.tasks.reduce((sum, task) => sum + rowsOf(task), 0) : 0), plan)
+}
+
 /**
  * The sections of tasks.md, each with its bar and count. A section opens on its tasks
- * when pressed; the section under way is open by default unless `isCurrentOpen` is false
- * (during the review, every section starts closed).
+ * when pressed.
  */
-function sectionList($: EngineInterface, ctx: ChangeContext, change: Change, { isCurrentOpen = true } = {}) {
-  const { Box, Text } = ctx.kit
-  const current = isCurrentOpen ? change.sections.find(s => s.done < s.total)?.num : undefined
+function sectionList($: EngineInterface, ctx: ChangeContext, change: Change) {
+  const { Box, Text, lineOf, more } = ctx.kit
+  // Every section's line before any task: one long section does not hide the next ones
+  const { shown, hidden } = take(ctx, sectionStates(ctx, change), change.leftOut?.sections, () => SECTION_ROWS)
   return (
     <Box flexDirection="column" marginTop={1} paddingLeft={2}>
-      {change.sections.map(section => {
+      {shown.map(({ section, id, isOpen, isOpenByDefault }) => {
         const isComplete = section.done === section.total
-        const id = `${ctx.modulePath}:${change.name}:${section.num}`
-        const isCurrent = section.num === current
-        const isOpen = ctx.opened[id] ?? isCurrent
+        const tasks = isOpen ? take(ctx, section.tasks, 0, taskRows(ctx)).shown : []
+        const taskKeys = shortKeys('task', tasks.map(task => `${task.id}:${task.text}`))
         return (
-          <Box key={`block:${id}`} flexDirection="column">
+          <Box key={`block:${keyEnd(id, 40)}`} flexDirection="column">
             <Box flexDirection="row" alignItems="center">
               <Box flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text dimColor={isComplete} wrap="truncate-end">
-                  {section.num} {section.title}
+                  {lineOf(`${section.num} ${section.title}`)}
                 </Text>
               </Box>
               {bar(ctx, section)}
               <Box width={SECTION_COUNT_W} flexShrink={0} justifyContent="flex-end">
                 <Text dimColor={isComplete}>{isComplete ? '✓' : `${section.done}/${section.total}`}</Text>
               </Box>
-              {chevron($, ctx.kit, { key: `section:${id}`, id, isOpen, isOpenByDefault: isCurrent })}
+              {chevron($, ctx.kit, { key: `section:${id}`, id, isOpen, isOpenByDefault })}
             </Box>
             {/* OpenSpec says nothing of who does a task: every task to do is the AI's */}
-            {isOpen && section.tasks.map(task => taskRow(ctx, task, task.isDone ? MUTED : CLAY))}
+            {tasks.map((task, i) => taskRow(ctx, task, task.isDone ? MUTED : CLAY, taskKeys[i]))}
+            {isOpen && more(section.total - tasks.length)}
           </Box>
         )
       })}
+      {more(hidden, 'more sections')}
     </Box>
   )
 }
@@ -226,18 +289,23 @@ function sectionList($: EngineInterface, ctx: ChangeContext, change: Change, { i
 /** The plan in a few lines, for the review between /openspec-propose and
  *  /openspec-apply-change. */
 function planDigest(ctx: ChangeContext, change: Change) {
-  const { Box, Text } = ctx.kit
-  const { why, specs, decisions, openQuestions, files = {} } = change.digest
+  const { Box, Text, lineOf, more } = ctx.kit
+  const { why, files = {} } = change.digest
+  const specs = take(ctx, change.digest.specs, change.leftOut?.specs)
+  const decisions = take(ctx, change.digest.decisions, change.leftOut?.decisions)
+  const openQuestions = take(ctx, change.digest.openQuestions, change.leftOut?.openQuestions)
+  const unshown = unshownNotice(ctx, change.digest.unshownSpecs)
   // Keyed by what they say: one put before the others leaves their keys as they were
-  const decisionKeys = keysOf('decision', decisions)
-  const questionKeys = keysOf('question', openQuestions)
-  const specLine = (spec: Change['digest']['specs'][number]) => {
+  const decisionKeys = shortKeys('decision', decisions.shown)
+  const questionKeys = shortKeys('question', openQuestions.shown)
+  const specKeys = keysOf('spec', specs.shown.map(spec => keyEnd(spec.file, 80)))
+  const specLine = (spec: Change['digest']['specs'][number], i: number) => {
     const counts = ` ${spec.requirements} req · ${spec.scenarios} scen`
     // What is left of the line for the name once the frame, the indents, the label
     // column, the counts and the arrow are taken off
     const room = ctx.bodyColumns - FRAME_INSET - CHANGE_INDENT - FIELD_INDENT - LABEL_W - counts.length - LINK_ARROW.length
     return (
-      <Box key={`spec:${spec.file}`} flexDirection="row">
+      <Box key={specKeys[i]} flexDirection="row">
         <Box flexGrow={1} flexShrink={1} minWidth={0}>
           {docLink(ctx, spec.file, spec.name, { max: Math.max(SPEC_NAME_MIN, room) })}
         </Box>
@@ -252,31 +320,34 @@ function planDigest(ctx: ChangeContext, change: Change) {
         ctx,
         'Specs',
         <Box flexDirection="column">
-          {specs.length === 0 && <Text dimColor>none</Text>}
-          {specs.map(spec => specLine(spec))}
+          {specs.shown.length + specs.hidden === 0 && !unshown && <Text dimColor>none</Text>}
+          {specs.shown.map(specLine)}
+          {more(specs.hidden)}
+          {unshown}
         </Box>,
       )}
-      {decisions.length > 0 &&
+      {decisions.shown.length + decisions.hidden > 0 &&
         field(
           ctx,
           'Decisions',
           <Box flexDirection="column">
-            {decisions.map((d, i) => (
+            {decisions.shown.map((d, i) => (
               // In a box: the key of a bare text is not kept in the tree drawn
               <Box key={decisionKeys[i]} minWidth={0}>
-                <Text wrap="truncate-end">{d}</Text>
+                <Text wrap="truncate-end">{lineOf(d)}</Text>
               </Box>
             ))}
+            {more(decisions.hidden)}
           </Box>,
           { file: files.design },
         )}
       {/* The open questions wait on you before /openspec-apply-change: in your colour */}
-      {openQuestions.length > 0 && (
+      {openQuestions.shown.length + openQuestions.hidden > 0 && (
         <Box flexDirection="column" paddingLeft={2}>
           <Text bold color={BLUE}>
-            ⚠ {plural(openQuestions.length, 'open question')} to settle
+            ⚠ {plural(openQuestions.shown.length + openQuestions.hidden, 'open question')} to settle
           </Text>
-          {openQuestions.map((q, i) => (
+          {openQuestions.shown.map((q, i) => (
             <Box key={questionKeys[i]} flexDirection="row" paddingLeft={2}>
               <Box flexShrink={0}>
                 <Text color={BLUE}>? </Text>
@@ -286,6 +357,7 @@ function planDigest(ctx: ChangeContext, change: Change) {
               </Box>
             </Box>
           ))}
+          {more(openQuestions.hidden)}
         </Box>
       )}
       {tasksField(ctx, change)}
@@ -300,7 +372,7 @@ function reviewPart($: EngineInterface, ctx: ChangeContext, change: Change) {
     <Box flexDirection="column">
       {!ctx.isLight && planDigest(ctx, change)}
       {/* The sections are what an apply works on, its agents in parallel, before any box is checked */}
-      {sectionList($, ctx, change, { isCurrentOpen: false })}
+      {sectionList($, ctx, change)}
       {waitingOnYou(
         ctx,
         <Box flexDirection="column">
@@ -330,11 +402,16 @@ function implementingPart($: EngineInterface, ctx: ChangeContext, change: Change
 /** Ready: the specs archiving will merge, and the command that archives. */
 const readyPart = (ctx: ChangeContext, change: Change) => {
   const { Box } = ctx.kit
-  const { specs } = change.digest
+  const { shown, hidden } = take(ctx, change.digest.specs, change.leftOut?.specs)
+  const names = [...shown.map(s => s.name), ...(hidden > 0 ? [`+ ${hidden} more`] : [])]
+  const unshown = unshownNotice(ctx, change.digest.unshownSpecs)
+  // A folder not gone into may hold one more, and the AI may merge a file OpenSpec lists
+  const atLeast = unshown ? 'at least ' : ''
   return waitingOnYou(
     ctx,
     <Box flexDirection="column">
-      {!ctx.isLight && specs.length > 0 && hint(ctx, `Archiving will merge ${plural(specs.length, 'spec')}: ${specs.map(s => s.name).join(' · ')}`)}
+      {!ctx.isLight && names.length > 0 && hint(ctx, `Archiving will merge ${atLeast}${plural(shown.length + hidden, 'spec')}: ${names.join(' · ')}`)}
+      {unshown && <Box paddingLeft={2}>{unshown}</Box>}
       {hint(ctx, '/openspec-archive-change')}
     </Box>,
   )

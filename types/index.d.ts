@@ -30,11 +30,25 @@ export type Phase = 'planning' | 'review' | 'implementing' | 'ready'
 /** A spec the change touches. `file` is the absolute path of its spec.md. */
 export type ChangeSpec = { name: string; file: string; requirements: number; scenarios: number }
 
+/** What OpenSpec may take for a change's specs and the pane does not list. */
+export type UnshownSpecs = {
+  /** Folders and links under specs/ not gone into: archiving may find a spec in them. */
+  folders: number
+  /** Files that are no capability's spec.md, which the AI may be given all the same. */
+  files: number
+  /** The change's folder is not read at all: `files` is what openspec lists of its specs,
+   *  0 when it does not say. */
+  isUnread?: boolean
+}
+
 /** The plan of a change in a few lines, read from the headings of its documents. */
 export type Digest = {
   /** First sentence of the proposal's `## Why`. */
   why?: string
   specs: ChangeSpec[]
+  /** What `specs` leaves out, so the list never passes for the whole. Absent from a light
+   *  read, which lists no spec. */
+  unshownSpecs?: UnshownSpecs
   /** Decision titles of design.md (`### D1. Title`). */
   decisions: string[]
   /** Bullets under `## Open Questions` in design.md. */
@@ -57,6 +71,9 @@ export type Change = {
   aiNext?: Task
   /** ISO date of the last edit to the change's files. */
   lastModified?: string
+  /** How many items of each list were left out, when any was. For a section's tasks, its
+   *  `total` says it. */
+  leftOut?: { sections: number; specs: number; decisions: number; openQuestions: number }
 }
 
 /** A main spec of the module (`openspec/specs/`). */
@@ -66,7 +83,11 @@ export type Spec = { id: string; requirements: number }
 export type ModuleData = {
   path: string
   changes: Change[]
+  /** The changes left out of `changes`, when any was, by who takes their next step. */
+  changesLeftOut?: { youCount: number; aiCount: number }
   specs: Spec[]
+  /** How many main specs were left out of `specs`, when any was. */
+  specsLeftOut?: number
   /** The most recent archived change names, at most a few. */
   archived: string[]
   archivedTotal: number
@@ -87,27 +108,45 @@ export type ChangeLine = {
 
 /** A module as the overview shows it. */
 export type ModuleSummary = {
-  /** Path relative to the repository top, or the top folder's own name. */
+  /** Path relative to the repository top, or the top folder's own name, made safe to draw. */
   name: string
   path: string
   changeCount: number
   /** How many of its changes wait on you, and on the AI. */
   youCount: number
   aiCount: number
+  /** Fewer than `changeCount` when there are too many to draw. */
   changeLines: ChangeLine[]
   /** The most recent `lastModified` among its active changes. */
   lastModified?: string
   error?: string
 }
 
+/** A folder, and the top of the repository it is in. */
+export type Place = { cwd: string; base: string }
+
+/** Where `/spec-manager` was typed: the session's folder then, and its repository top,
+ *  absent while every look for it has failed. */
+export type TypedPlace = { cwd: string; base?: string }
+
 /** Everything the pane is drawn from. */
 export type View = {
+  /** The place the pane was opened on, kept here too: a reload loses the session's own. */
+  place?: TypedPlace
+  /** With no `place`: the command was typed while the session's folder could not be read,
+   *  and this is where the session started. Taken for the place only once the folder read
+   *  next turns out to be in that same repository. */
+  presumed?: TypedPlace
+  /** The folder the session started in, '' once it was seen in another one: nothing is
+   *  presumed from it any more. */
+  startedIn?: string
   modules: ModuleSummary[]
   /** A module's path, or 'all' for the overview. */
   selected?: string
   /** The selected module, read in full; absent in the overview and while loading. */
   selectedData?: ModuleData
-  /** Set when openspec failed in every module. */
+  /** Set when openspec failed in every module, or, with no `place`, when the session's
+   *  folder could not be read. */
   error?: string
   /** When the files were last checked. */
   updatedAt?: number

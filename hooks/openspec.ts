@@ -6,18 +6,37 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import { printable } from './format'
-import { isPlainName } from './model'
+import { slashed } from './files'
+import { oneLine } from './format'
+import { isPlainName, isUnderSpecs } from './model'
 
 /** Turns off openspec's telemetry and its update check, and on Windows the search for a
  *  program in the folder openspec runs in before the PATH: the repository could hold one
  *  named openspec. Added to the environment the engine gives, which keeps the PATH. */
-export const OPENSPEC_ENV = { OPENSPEC_TELEMETRY: '0', DO_NOT_TRACK: '1', NoDefaultCurrentDirectoryInExePath: '1' } as const
+const QUIET_ENV = { OPENSPEC_TELEMETRY: '0', DO_NOT_TRACK: '1', NoDefaultCurrentDirectoryInExePath: '1' } as const
+
+/** The environment of every run but one. openspec downloads, with git, the presets that
+ *  openspec/config.yaml links and this machine does not have yet, and a branch checked out
+ *  may change that file. Two settings git cannot read have it refuse any command, before it
+ *  reaches the network: nothing is downloaded because the pane looked by itself. openspec
+ *  needs git for nothing else here. Two, as git before 2.31 knows only the second. */
+export const OPENSPEC_ENV = { ...QUIET_ENV, GIT_CONFIG_COUNT: 'no-download', GIT_CONFIG_PARAMETERS: 'no-download' } as const
+/** For /spec-manager alone, where presets are missing: git runs as the user set it up. */
+export const OPENSPEC_ENV_DOWNLOADS = QUIET_ENV
+/** What git names when it refuses for that reason. */
+const REFUSED_DOWNLOAD = /GIT_CONFIG_(?:COUNT|PARAMETERS)/
+
+/** What a module shows while its presets wait for /spec-manager. */
+export const NEEDS_PRESETS = 'run /spec-manager to download the presets that openspec/config.yaml links. Check that file first'
 /** A command that hangs is stopped: it would otherwise hold every refresh behind it. */
 export const OPENSPEC_TIMEOUT_MS = 15000
+/** As long as openspec itself gives git: stopped earlier, a download starts from nothing
+ *  the next time, and a large one would never end. */
+const DOWNLOAD_TIMEOUT_MS = 120000
 
-/** A change as `openspec list` gives it. */
-export type ListedChange = { name: string; completedTasks: number; totalTasks: number; lastModified?: string }
+/** A change as `openspec list` gives it. `isInStore`: read from the store the module
+ *  declares, even if openspec/changes/ holds a folder of the same name. */
+export type ListedChange = { name: string; completedTasks: number; totalTasks: number; lastModified?: string; isInStore?: boolean }
 
 /** A change as `openspec status` gives it: its verdict per document, and the files found
  *  for each. */
@@ -30,6 +49,10 @@ export type ChangeStatus = {
   /** The documents `/openspec-apply` needs, as the schema names them; absent from an
    *  openspec that does not say. */
   applyRequires?: string[]
+  /** The files openspec takes for the change's specs, each by its path in the change's
+   *  folder. Compared with the specs the pane lists and counted, never read nor drawn.
+   *  Absent from an openspec that does not say. */
+  specFiles?: string[]
 }
 
 /** A main spec as `openspec list --specs` gives it. */
@@ -43,9 +66,12 @@ export type Run = { exitCode: number; stdout: string; stderr: string }
 export async function runJson(run: Promise<Run>, command: string, isFailureAnswered = false): Promise<unknown> {
   const { exitCode, stdout, stderr } = await run
   // openspec may colour its message: drawn as words, never as escape sequences. Its
-  // beginning only: openspec repeats values of the repository in it, which can be long,
-  // and the message is drawn and tested at each drawing
-  const failure = () => new Error(printable(clipError(stderr)).trim() || `${command} failed`)
+  // beginning only, on one line: openspec repeats values of the repository in it, which
+  // can be long or hold line breaks, and the message is drawn and tested at each drawing
+  const failure = () => {
+    if (REFUSED_DOWNLOAD.test(stdout) || REFUSED_DOWNLOAD.test(stderr)) return new Error(NEEDS_PRESETS)
+    return new Error(oneLine(clipError(stderr)) || oneLine(clipError(messageIn(stdout))) || `${command} failed`)
+  }
   if (exitCode !== 0 && !isFailureAnswered) throw failure()
   if (exitCode !== 0) {
     const answer = (() => {
@@ -61,8 +87,19 @@ export async function runJson(run: Promise<Run>, command: string, isFailureAnswe
   try {
     return JSON.parse(stdout)
   } catch {
-    // A warning or an update notice printed instead of JSON
-    throw new Error(`${command} gave no JSON: ${printable(stdout).trim().slice(0, 80) || '(nothing)'}`)
+    // A warning or an update notice printed instead of JSON. Cleaned again once cut: the
+    // cut may leave half an emoji
+    throw new Error(`${command} gave no JSON: ${oneLine(oneLine(stdout).slice(0, 80)) || '(nothing)'}`)
+  }
+}
+
+/** openspec's message in a JSON answer that failed: asked for JSON, it writes it there. */
+const messageIn = (stdout: string): string => {
+  try {
+    const first = arrayAt(JSON.parse(stdout), 'status').find(isRecord)
+    return typeof first?.message === 'string' ? first.message : ''
+  } catch {
+    return ''
   }
 }
 
@@ -85,8 +122,10 @@ const strings = (value: unknown) => (Array.isArray(value) ? value.filter((s): s 
 // The answers are read defensively: a field missing or of another type in some openspec
 // version reads as empty rather than breaking the whole module.
 
-export const toListedChanges = (json: unknown): ListedChange[] =>
-  arrayAt(json, 'changes')
+export const toListedChanges = (json: unknown): ListedChange[] => {
+  // openspec names the store its answer comes from, if any
+  const isInStore = isRecord(json) && isRecord(json.root) && typeof json.root.store_id === 'string'
+  return arrayAt(json, 'changes')
     .filter(isRecord)
     .filter(one => typeof one.name === 'string')
     // A folder that only wraps other change folders: openspec lists it with its `nested`
@@ -97,7 +136,28 @@ export const toListedChanges = (json: unknown): ListedChange[] =>
       completedTasks: count(one.completedTasks),
       totalTasks: count(one.totalTasks),
       ...(typeof one.lastModified === 'string' ? { lastModified: one.lastModified } : {}),
+      ...(isInStore ? { isInStore } : {}),
     }))
+}
+
+/** The files a change's status lists for its specs: those of the document named `specs`
+ *  (the one archiving merges) or written under specs/, and any other document's found
+ *  there. Of every document, the ones the pane does not draw included: the AI is given
+ *  the files of them all. */
+const specFilesOf = ({ changeRoot, artifactPaths }: Record<string, unknown>): string[] | undefined => {
+  if (typeof changeRoot !== 'string' || !isRecord(artifactPaths)) return undefined
+  // openspec resolves links in both: they compare with each other, not with the pane's paths
+  const root = `${slashed(changeRoot)}/`
+  const files = Object.entries(artifactPaths).flatMap(([name, paths]) => {
+    if (!isRecord(paths)) return []
+    const isSpecs = name === 'specs' || (typeof paths.outputPath === 'string' && isUnderSpecs(paths.outputPath))
+    return strings(paths.existingOutputPaths)
+      .map(slashed)
+      .map(file => (file.startsWith(root) ? file.slice(root.length) : file))
+      .filter(file => isSpecs || isUnderSpecs(file))
+  })
+  return [...new Set(files)]
+}
 
 export const toChangeStatuses = (json: unknown): ChangeStatus[] =>
   arrayAt(json, 'changes')
@@ -105,6 +165,7 @@ export const toChangeStatuses = (json: unknown): ChangeStatus[] =>
     .filter(one => typeof one.changeName === 'string')
     .map(one => ({
       changeName: one.changeName as string,
+      specFiles: specFilesOf(one),
       // A document's name comes from the schema, which the repository may define: one
       // holding a control character or a path, or longer than a name, is no document the
       // pane draws; and a schema of more documents than a stepper holds is drawn up to them
@@ -153,6 +214,11 @@ export const toArchivedNames = (json: unknown): string[] => {
 export async function openspecList($: EngineInterface, cwd: string): Promise<ListedChange[]> {
   const json = await runJson($.process.run(['openspec', 'list', '--json'], { cwd, env: OPENSPEC_ENV, timeoutMs: OPENSPEC_TIMEOUT_MS }), 'openspec list')
   return toListedChanges(json)
+}
+
+/** Downloads the presets the module's config links: the same list, git allowed. */
+export async function openspecDownload($: EngineInterface, cwd: string): Promise<void> {
+  await runJson($.process.run(['openspec', 'list', '--json'], { cwd, env: OPENSPEC_ENV_DOWNLOADS, timeoutMs: DOWNLOAD_TIMEOUT_MS }), 'openspec list')
 }
 
 export async function openspecStatus($: EngineInterface, cwd: string): Promise<ChangeStatus[]> {
