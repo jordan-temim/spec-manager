@@ -34,6 +34,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
       expect(await shown(/How spec manager works/)).toBe(true)
       for (const command of ['propose', 'apply-change', 'archive-change']) expect(await shown(new RegExp(`^/openspec-${command}$`))).toBe(true)
       for (const command of ['explore', 'update-change', 'sync-specs']) expect(await shown(new RegExp(`^/openspec-${command} · optional$`))).toBe(true)
+      // OpenSpec 1.x may have them under other names: every one of the cycle is given
+      for (const command of ['explore', 'propose', 'update', 'apply', 'sync', 'archive']) expect(await shown(new RegExp(`^On OpenSpec 1\\.x, .*/opsx:${command}\\b`))).toBe(true)
       expect(await shown(/^CHANGES$/)).toBe(false)
 
       await ui.press({ key: 'help-tab:marks' })

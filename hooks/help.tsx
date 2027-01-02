@@ -82,6 +82,7 @@ export function helpPage($: EngineInterface, kit: Kit, tab: HelpTab) {
             </Box>,
           ),
         )}
+        <Text dimColor>On OpenSpec 1.x, they may be /opsx:explore, /opsx:propose, /opsx:update, /opsx:apply, /opsx:sync and /opsx:archive.</Text>
       </Box>
     ),
     marks: (

@@ -113,7 +113,7 @@ Only the current step is coloured: filled while the AI holds it, outlined while 
 ## Requirements
 
 - Claude Code, tested on version 2.1.353. On an older version, run `claude update`.
-- The `openspec` CLI on the `PATH` of the process running Claude Code, tested with OpenSpec 2.4.1. The pane names the commands `openspec init` installs by default (`/openspec-propose`, `/openspec-apply-change`…); the `/opsx:*` ones, installed with `delivery` set to `commands` or `both` in OpenSpec's config, do the same.
+- The `openspec` CLI on the `PATH` of the process running Claude Code, tested with OpenSpec 2.4.1. The four commands the pane runs were also compared on 1.17.0 and 2.5.0: same answers. Earlier 1.x versions are not tested. The pane names OpenSpec's skills (`/openspec-propose`, `/openspec-apply-change`…). On OpenSpec 1.x, a project may have the `/opsx:*` commands instead (`/opsx:propose`, `/opsx:apply`…), which do the same; [OpenSpec 2.0 removed them](https://openspec.dev/docs/upgrade-to-2).
 
   Installed with nvm or another version manager? The desktop app does not load your shell's `PATH`, so the pane says `openspec` was not found. Put a small `openspec` script in `~/.local/bin` that runs the installed `openspec` with its own `node`, not through the version manager, which could apply the configuration of the repository you opened.
 
