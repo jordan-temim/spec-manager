@@ -128,6 +128,8 @@ claude plugin update spec-manager@spec-manager
 
 then start a new session: `/reload-plugins` does not always swap a running pane.
 
+Claude Code does not update it by itself unless you ask: auto-update is off by default for a marketplace like this one. To turn it on, run `/plugin` in a `claude` session in the terminal, open the **Marketplaces** tab, select `spec-manager` and turn auto-update on. New releases are then downloaded after a session starts, and load by the next time you start Claude Code.
+
 To remove it:
 
 ```bash
