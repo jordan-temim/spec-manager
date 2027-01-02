@@ -190,7 +190,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-A GitHub workflow (`.github/workflows/check.yml`) runs both on every push and pull request, fails when the plugin code changes without a higher `version` in `plugin.json`, and tags and publishes each released version.
+A GitHub workflow (`.github/workflows/check.yml`) runs both on every push and pull request, fails when the plugin code changes without a higher `version` in `plugin.json` (and the same in `hooks/config.ts`, which the pane's footer shows), and tags and publishes each released version.
 
 The mod lives under `hooks/`, one concern per file:
 

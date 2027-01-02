@@ -71,6 +71,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # The pane's footer shows the version written in the code
+      - name: Same version in plugin.json and hooks/config.ts
+        run: |
+          released=$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')
+          shown=$(sed -n "s/^export const VERSION = '\(.*\)'$/\1/p" hooks/config.ts)
+          echo "plugin.json: $released, hooks/config.ts: $shown"
+          if [ "$released" != "$shown" ]; then
+            echo "::error file=hooks/config.ts::VERSION is '$shown', plugin.json says $released: write the same"
+            exit 1
+          fi
       - name: Compare with the previous state
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
