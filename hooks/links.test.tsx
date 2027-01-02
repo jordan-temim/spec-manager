@@ -324,7 +324,7 @@ test('a change name that is a path is left out: nothing read or listed in it', a
 // tasks counted means tasks.md is written, the last of the plan's documents
 for (const { done, step } of [
   { done: 1, step: ' AI add-refunds 1/2 50%◐ apply › ○ archive' },
-  { done: 0, step: ' YOU add-refunds 0/2 0%◐ apply › ○ archive' },
+  { done: 0, step: ' YOU add-refunds 0/2 0%◎ apply › ○ archive' },
 ]) {
   test(`a linked change with no usable status, ${done} of 2 tasks checked: placed by its counts, its documents unknown`, async ($, on) => {
     const tree = plainTree()

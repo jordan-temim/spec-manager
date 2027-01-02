@@ -126,8 +126,8 @@ test('a change of another schema gets as many dots as it has steps', async ($, o
   await runCommand($, 'all')
   const ui = await mountPane($, { surface: 'terminal' })
   // catalogue's change has one document (proposal), so three steps: proposal, apply,
-  // archive; drawn ● ◉ ○ on the terminal, not six as the spec-driven ones
-  const dots = await ui.find({ type: 'Text', text: /^●◉○$/ })
+  // archive; drawn ● ◎ ○ on the terminal (◎: waiting for you), not six as the spec-driven ones
+  const dots = await ui.find({ type: 'Text', text: /^●◎○$/ })
   expect(dots).toBeDefined()
   // paiement's spec-driven change, beside it, keeps its six (applying: four done)
   expect(await ui.find({ type: 'Text', text: /^●●●●◉○$/ })).toBeDefined()

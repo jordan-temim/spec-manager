@@ -71,10 +71,12 @@ const bar = ({ kit: { Box, Svg } }: ChangeContext, progress: Progress) =>
 const stepper = ({ kit: { Box, Text, Svg, air } }: ChangeContext, change: Change) => {
   const list = steps(change)
   const color = turnColor(change.turn)
+  // Waiting on you: outlined, nothing runs there
+  const isWaiting = change.turn === 'you'
   return (
     <Box paddingLeft={2} marginTop={air(2)} marginBottom={1}>
       {Svg ? (
-        <Svg source={stepperSvg(list, color)} alt={PHASE_LABEL[change.phase]} width={stepperWidth(list.length)} height={TAB_H} isInteractive />
+        <Svg source={stepperSvg(list, color, isWaiting)} alt={PHASE_LABEL[change.phase]} width={stepperWidth(list.length)} height={TAB_H} isInteractive />
       ) : (
         // Each step in a box: the key of a bare text is not kept in the tree drawn
         <Box flexDirection="row" flexWrap="wrap">
@@ -82,7 +84,7 @@ const stepper = ({ kit: { Box, Text, Svg, air } }: ChangeContext, change: Change
             <Box key={`step:${s.name}`} flexShrink={0}>
               <Text bold={s.state === 'current'} color={s.state === 'current' ? color : undefined} dimColor={s.state === 'todo'}>
                 {i > 0 ? ' › ' : ''}
-                {s.state === 'done' ? (s.isSkipped ? '–' : '✓') : s.state === 'current' ? '◐' : '○'} {s.name}
+                {s.state === 'done' ? (s.isSkipped ? '–' : '✓') : s.state === 'current' ? (isWaiting ? '◎' : '◐') : '○'} {s.name}
               </Text>
             </Box>
           ))}

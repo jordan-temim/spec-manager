@@ -6,7 +6,7 @@ import type { EngineInterface, RenderChildren } from 'claude-code'
 
 import { POLL_MS } from './config'
 import type { Kit } from './kit'
-import { BAR_H, BAR_W, CLAY, MUTED, NUMBER_D, WASH, barSvg, numberSvg, turnColor } from './svg'
+import { BAR_H, BAR_W, BLUE, CLAY, DOT, MUTED, NUMBER_D, WASH, barSvg, dotsSvg, numberSvg, turnColor } from './svg'
 import type { HelpTab, Turn } from '../types'
 
 // Every file that reads or writes a piece of state declares its atom itself: the
@@ -82,6 +82,7 @@ export function helpPage($: EngineInterface, kit: Kit, tab: HelpTab) {
             </Box>,
           ),
         )}
+        <Text dimColor>On OpenSpec 1.x, they may be /opsx:explore, /opsx:propose, /opsx:update, /opsx:apply, /opsx:sync and /opsx:archive.</Text>
       </Box>
     ),
     marks: (
@@ -89,6 +90,10 @@ export function helpPage($: EngineInterface, kit: Kit, tab: HelpTab) {
         <Box flexDirection="column">
           {mark('you', turnTag('you', 'help'), 'Your move, on a change of yours')}
           {mark('ai', turnTag('ai', 'help'), "The AI's move")}
+        </Box>
+        <Box flexDirection="column">
+          {mark('filled', Svg ? <Svg source={dotsSvg(0, 1, CLAY)} alt="filled" width={DOT} height={DOT} /> : <Text color={CLAY}>◐ ◉</Text>, 'A step the AI holds')}
+          {mark('outlined', Svg ? <Svg source={dotsSvg(0, 1, BLUE, true)} alt="outlined" width={DOT} height={DOT} /> : <Text color={BLUE}>◎</Text>, 'A step waiting on you')}
         </Box>
         <Box flexDirection="column">
           {mark('task', <Text color={CLAY}>◦</Text>, 'A task to do: the AI builds them all')}

@@ -18,6 +18,13 @@ describe('card dots', () => {
     expect(`${done}${upcoming}`).not.toContain(CLAY)
   })
 
+  test('a step waiting for you is outlined in its colour, the others unchanged', () => {
+    const [, done, current, upcoming] = dotsSvg(1, 3, BLUE, true).split('<rect ')
+    expect(current).toContain('fill="none"')
+    expect(current).toContain(`stroke="${BLUE}"`)
+    expect(`${done}${upcoming}`).not.toContain(BLUE)
+  })
+
   test('a current step outside the dots colours none of them', () => {
     // Past the last: all done, grey; before the first: all to come, outlined
     for (const svg of [dotsSvg(6, 6, CLAY), dotsSvg(-1, 3, CLAY)]) expect(svg).not.toContain(CLAY)
@@ -68,6 +75,16 @@ describe('stepper', () => {
     expect(upcoming).toContain(`fill="${TODO_FILL}"`)
     expect(upcoming).toContain(`stroke="${TODO_STROKE}"`)
     expect(`${done}${upcoming}`).not.toContain(CLAY)
+  })
+
+  test('a step waiting for you is outlined, its name in its colour, with no light band', () => {
+    const svg = stepperSvg([{ name: 'tasks', state: 'done' }, { name: 'apply', state: 'current' }, { name: 'archive', state: 'todo' }], BLUE, true)
+    const [done, current, upcoming] = svg.split('<polygon ').slice(1)
+    expect(current).toContain(`fill="none" stroke="${BLUE}"`)
+    expect(current).toContain(`fill="${BLUE}"`)
+    expect(`${done}${upcoming}`).not.toContain(BLUE)
+    expect(svg).not.toContain('@keyframes')
+    expect(svg).not.toContain('url(#cur')
   })
 
   test('the light band sweeps the current step in seconds, eased, with no delay', () => {
