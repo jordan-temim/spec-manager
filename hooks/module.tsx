@@ -2,13 +2,14 @@
 
 import type { EngineInterface, RenderChildren } from 'claude-code'
 
-import { changeBlock, chevron } from './change'
+import { changeBlock, chevron, rowsWanted } from './change'
 import type { ChangeContext } from './change'
-import { footer, plural, printable } from './format'
+import { ROWS_DRAWN, USUAL_DOCUMENTS } from './config'
+import { footer, oneLine, plural } from './format'
 import type { PaneClock } from './format'
 import { FRAME_INSET } from './kit'
 import type { Kit } from './kit'
-import { ALL, countTurns } from './model'
+import { ALL, moduleTurns, shares } from './model'
 import { select } from './refresh'
 import type { Session } from './session'
 import { RULE_SVG } from './svg'
@@ -16,6 +17,8 @@ import type { ModuleData, ModuleSummary } from '../types'
 
 /** The rule between two changes on the terminal never gets narrower than this. */
 const RULE_MIN = 10
+/** The SPECS block's id in the `expanded` state. */
+const SPECS_ID = 'block:specs'
 
 export type ModuleState = {
   /** The pane's width in columns. */
@@ -41,7 +44,7 @@ type CollapsibleBlock = {
 }
 
 export function modulePage($: EngineInterface, kit: Kit, state: ModuleState) {
-  const { Box, Text, Button, Svg, brand, turnCounts, legend, heading, frame } = kit
+  const { Box, Text, Button, Svg, brand, turnCounts, legend, heading, frame, more, quoted } = kit
   const { data, modules, selected, opened, session, clock } = state
   const current = modules.find(m => m.path === selected)
   const none = (
@@ -59,7 +62,7 @@ export function modulePage($: EngineInterface, kit: Kit, state: ModuleState) {
         <Button key="modules:all" label="‹ All modules" variant="secondary" onPress={() => select($, session, ALL)} />
         <Box flexShrink={1} minWidth={0} marginLeft={2}>
           <Text wrap="truncate-end">
-            <Text bold>{current?.name ?? selected?.split('/').pop() ?? 'module'}</Text>
+            <Text bold>{oneLine(current?.name ?? selected?.split('/').pop() ?? 'module')}</Text>
             <Text dimColor> · {plural(otherCount, 'other module')}</Text>
           </Text>
         </Box>
@@ -71,15 +74,18 @@ export function modulePage($: EngineInterface, kit: Kit, state: ModuleState) {
       <Box flexDirection="column">
         {brand}
         {nav}
-        <Text dimColor>Loading {current?.name ?? 'module'}…</Text>
+        {/* Cut, not wrapped: the end of a long name would read as a line of the pane */}
+        <Text dimColor wrap="truncate-end">
+          Loading {oneLine(current?.name ?? 'module')}…
+        </Text>
       </Box>
     )
   }
 
-  const { changes, specs, archived, archivedTotal, error } = data
+  const { changes, specs, specsLeftOut = 0, archived, archivedTotal, error } = data
   const isLight = data.isLight === true
   const unread = isLight ? 'loading' : error ? 'failed' : undefined
-  const ctx: ChangeContext = { kit, opened, modulePath: data.path, bodyColumns: state.bodyColumns, isLight, now: clock.now }
+  const ctx: Omit<ChangeContext, 'rows'> = { kit, opened, modulePath: data.path, bodyColumns: state.bodyColumns, isLight, now: clock.now }
 
   const rule = (
     <Box marginY={1}>
@@ -109,43 +115,55 @@ export function modulePage($: EngineInterface, kit: Kit, state: ModuleState) {
     )
   }
 
-  const { youCount, aiCount } = countTurns(changes)
+  const { youCount, aiCount } = moduleTurns(data)
+  const changeCount = youCount + aiCount
+  // SPECS takes its rows first, so the changes never leave it without. Then the steps, which
+  // the terminal draws one by one: the desktop's are a single picture
+  const specRows = opened[SPECS_ID] ? specs.length : 0
+  const stepRows = Svg ? 0 : changes.reduce((rows, change) => rows + Math.max(0, change.artifacts.length - USUAL_DOCUMENTS), 0)
+  const rows = shares(changes.map(change => rowsWanted(ctx, change)), ROWS_DRAWN - specRows - stepRows)
   return (
     <Box flexDirection="column">
       {brand}
       {nav}
       {frame(
         <Box flexDirection="column">
-          {heading('CHANGES', changes.length, { badge: changes.length > 0 && turnCounts(youCount, aiCount) })}
-          {error && <Text color="error">openspec: {error}</Text>}
+          {heading('CHANGES', changeCount, { badge: changeCount > 0 && turnCounts(youCount, aiCount) })}
+          {error && quoted(`openspec: ${oneLine(error)}`, state.bodyColumns - FRAME_INSET)}
           {changes.length === 0 && !error && none}
           {/* Keyed by module and change: a change archived between two looks takes no
               other change's place */}
           {changes.map((change, i) => (
             <Box key={`change:${data.path}:${change.name}`} flexDirection="column">
               {i > 0 && rule}
-              {changeBlock($, ctx, change)}
+              {changeBlock($, { ...ctx, rows: { left: rows[i]! } }, change)}
             </Box>
           ))}
+          {changeCount > changes.length && <Box marginTop={1}>{more(changeCount - changes.length, 'more changes')}</Box>}
         </Box>,
       )}
 
       {collapsible({
         label: 'SPECS',
-        id: 'block:specs',
-        count: specs.length,
+        id: SPECS_ID,
+        count: specs.length + specsLeftOut,
         unread,
-        items: specs.map(spec => (
-          <Box flexDirection="row" paddingLeft={1}>
-            <Box flexGrow={1} flexShrink={1} minWidth={0}>
-              <Text wrap="truncate-end">
-                <Text dimColor>▪ </Text>
-                {printable(spec.id)}
-              </Text>
-            </Box>
-            <Text dimColor> {spec.requirements} req</Text>
+        items: (
+          <Box flexDirection="column">
+            {specs.map(spec => (
+              <Box flexDirection="row" paddingLeft={1}>
+                <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                  <Text wrap="truncate-end">
+                    <Text dimColor>▪ </Text>
+                    {oneLine(spec.id)}
+                  </Text>
+                </Box>
+                <Text dimColor> {spec.requirements} req</Text>
+              </Box>
+            ))}
+            {more(specsLeftOut)}
           </Box>
-        )),
+        ),
       })}
 
       {collapsible({
@@ -158,7 +176,7 @@ export function modulePage($: EngineInterface, kit: Kit, state: ModuleState) {
             {archived.map(name => (
               <Box paddingLeft={1}>
                 <Text dimColor wrap="truncate-end">
-                  ✓ {printable(name)}
+                  ✓ {oneLine(name)}
                 </Text>
               </Box>
             ))}

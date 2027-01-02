@@ -37,6 +37,9 @@ CASES = [
     # Its options, read as code, not as text
     ("openspec without its env fails", {"load.ts": run_ok("{ cwd, timeoutMs: T }")}, False, "OPENSPEC_ENV"),
     ("an env that only starts like OPENSPEC_ENV fails", {"load.ts": run_ok("{ env: OPENSPEC_ENV_DEBUG, timeoutMs: T }")}, False, "OPENSPEC_ENV"),
+    ("one list that lets git download passes", {"load.ts": run_ok("{ env: OPENSPEC_ENV_DOWNLOADS, timeoutMs: T }")}, True, None),
+    ("a second one fails, in another file too", {"load.ts": run_ok("{ env: OPENSPEC_ENV_DOWNLOADS, timeoutMs: T }"), "more.ts": run_ok("{ env: OPENSPEC_ENV_DOWNLOADS, timeoutMs: T }")}, False, "a second run that lets git download"),
+    ("another command that lets git download fails", {"load.ts": "$.process.run(['openspec', 'status', '--all', '--json'], { env: OPENSPEC_ENV_DOWNLOADS, timeoutMs: T })"}, False, "OPENSPEC_ENV"),
     ("a second env key fails: the last one wins", {"load.ts": run_ok("{ env: OPENSPEC_ENV, timeoutMs: T, env: {} }")}, False, "OPENSPEC_ENV"),
     ("an env named only in a comment fails", {"load.ts": run_ok("{ timeoutMs: T /* env: OPENSPEC_ENV */ }")}, False, "OPENSPEC_ENV"),
     ("an env named only in a string fails", {"load.ts": run_ok("{ cwd: 'env: OPENSPEC_ENV', timeoutMs: T }")}, False, "OPENSPEC_ENV"),

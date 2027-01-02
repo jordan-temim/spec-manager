@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'claude-code/testing'
 
+import { AT_ONCE, CHANGES_KEPT, SCAN_MAX_DIRS, SPEC_MAX_DIRS } from './config'
 import { discover } from './discover'
 import { parseDesign, parseTasks, whyLine } from './documents'
-import { printable } from './format'
+import { placeNow } from './files'
+import { oneLine, printable, rowsOf } from './format'
 import { isPlainName } from './model'
 import { runJson, toArchivedNames, toChangeStatuses, toListedChanges } from './openspec'
 import { changeFiles, readModule } from './read'
@@ -87,11 +89,155 @@ describe('nested capabilities', () => {
   })
 })
 
+// Each spec folder is listed, its spec read, then drawn again every second: their number is
+// the repository's to choose, so it is bounded per change and per module
+describe('a change or a module with very many spec folders', () => {
+  const CHANGES = '/repo/openspec/changes'
+  const numbered = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i}`)
+  /** One module's changes, by name, each given as its capabilities' paths under specs/;
+   *  every one holds a spec.md. `delay`: how many turns a listing waits before it answers. */
+  const moduleOf = (changes: Record<string, string[]>, delay: () => number = () => 0) => {
+    const tree = new Map<string, Set<string>>([
+      ['/repo', new Set(['openspec'])],
+      ['/repo/openspec', new Set(['changes'])],
+      [CHANGES, new Set(Object.keys(changes))],
+    ])
+    const put = (dir: string, name: string) => tree.set(dir, (tree.get(dir) ?? new Set()).add(name))
+    for (const [change, capabilities] of Object.entries(changes)) {
+      for (const capability of capabilities) {
+        let dir = `${CHANGES}/${change}`
+        for (const name of ['specs', ...capability.split('/'), 'spec.md']) {
+          put(dir, name)
+          dir += `/${name}`
+        }
+      }
+    }
+    const seen = { specFolders: [] as string[], specsRead: 0, mostAtOnce: 0 }
+    let atOnce = 0
+    const $ = {
+      fs: {
+        exists: async () => false,
+        list: async (path: string) => {
+          if (path.includes('/specs/')) seen.specFolders.push(path)
+          seen.mostAtOnce = Math.max(seen.mostAtOnce, ++atOnce)
+          for (let turns = delay(); turns > 0; turns--) await undefined
+          atOnce--
+          return [...(tree.get(path) ?? [])].map(name => ({ name, kind: name.endsWith('.md') ? 'file' : 'dir', size: 0, mtimeMs: 0, isLink: false }))
+        },
+        read: async (path: string) => {
+          if (path.endsWith('/spec.md')) seen.specsRead++
+          return '### Requirement: A\n'
+        },
+      },
+      process: {
+        run: async (argv: string[]) => {
+          const isList = argv.join(' ') === 'openspec list --json'
+          return { exitCode: 0, stdout: JSON.stringify({ changes: isList ? Object.keys(changes).map(name => ({ name, completedTasks: 0, totalTasks: 1 })) : [] }), stderr: '' }
+        },
+      },
+    } as any
+    return { $, seen }
+  }
+  /** Each change as the pane gets it: the names of its specs, and whether some are left out. */
+  const specsShown = async ($: any) => {
+    const read = await readModule($, '/repo', 'full')
+    expect(read.error).toBe(undefined)
+    return read.changes.map(({ name, digest }) => ({ name, specs: digest.specs.map(spec => spec.name), isCut: (digest.unshownSpecs?.folders ?? 0) > 0 }))
+  }
+  const whole = (changes: Record<string, string[]>) => Object.entries(changes).map(([name, specs]) => ({ name, specs, isCut: false }))
+
+  test('a change lists, reads and shows its first spec folders up to the limit, and says it is cut', async () => {
+    const capabilities = numbered('c', SPEC_MAX_DIRS * 3)
+    const { $, seen } = moduleOf({ big: capabilities, small: ['a', 'b'] })
+    expect(await specsShown($)).toEqual([
+      { name: 'big', specs: capabilities.slice(0, SPEC_MAX_DIRS), isCut: true },
+      { name: 'small', specs: ['a', 'b'], isCut: false },
+    ])
+    expect(seen.specFolders).toHaveLength(SPEC_MAX_DIRS + 2)
+    expect(seen.specsRead).toBe(SPEC_MAX_DIRS + 2)
+  })
+
+  test('nested capabilities count towards the limit, a few folders listed at once at every level', async () => {
+    const nested = numbered('area', 10).flatMap(area => numbered(`${area}/part`, 10).flatMap(part => numbered(`${part}/c`, 10)))
+    const { $, seen } = moduleOf({ big: nested }, () => 3)
+    const [big] = await specsShown($)
+    // 10 areas, 90 of their 100 parts, and no folder left for the capabilities in them
+    expect(big).toEqual({ name: 'big', specs: [], isCut: true })
+    expect(seen.specFolders).toHaveLength(SPEC_MAX_DIRS)
+    expect(seen.mostAtOnce).toBeLessThanOrEqual(AT_ONCE)
+  })
+
+  test('a change at the limit is whole', async () => {
+    const changes = { flat: numbered('c', SPEC_MAX_DIRS), nested: numbered('area/c', SPEC_MAX_DIRS - 1) }
+    expect(await specsShown(moduleOf(changes).$)).toEqual(whole(changes))
+  })
+
+  // However many changes share the module's limit, none is cut while the module is within it
+  test('a change is whole beside many others, while the module is within its limit', async () => {
+    for (const [count, size] of [[CHANGES_KEPT - 10, 60], [CHANGES_KEPT, SPEC_MAX_DIRS]] as const) {
+      const names = numbered('change', count)
+      const changes = Object.fromEntries(names.map((name, i) => [name, numbered('c', i === count - 1 ? size : 1)]))
+      expect(await specsShown(moduleOf(changes).$)).toEqual(whole(changes))
+    }
+    // Full to the last folder: each change has an area, and capabilities in it
+    const full = Object.fromEntries(numbered('change', CHANGES_KEPT).map(name => [name, numbered('area/c', SCAN_MAX_DIRS / CHANGES_KEPT - 1)]))
+    const { $, seen } = moduleOf(full)
+    expect(await specsShown($)).toEqual(whole(full))
+    expect(seen.specFolders).toHaveLength(SCAN_MAX_DIRS)
+  })
+
+  test('a module lists no more spec folders than its limit, its first changes whole, whichever listing answers first', async () => {
+    const capabilities = numbered('c', 90)
+    const names = numbered('change', 30)
+    const changes = Object.fromEntries(names.map(name => [name, capabilities]))
+    const fits = Math.floor(SCAN_MAX_DIRS / 90)
+    const expected = names.map((name, i) => ({ name, specs: i < fits ? capabilities : i === fits ? capabilities.slice(0, SCAN_MAX_DIRS - fits * 90) : [], isCut: i >= fits }))
+    let turn = 0
+    for (const delay of [() => 0, () => (turn++ * 7) % 11]) {
+      const { $, seen } = moduleOf(changes, delay)
+      expect(await specsShown($)).toEqual(expected)
+      expect(seen.specFolders).toHaveLength(SCAN_MAX_DIRS)
+      expect(seen.specsRead).toBe(SCAN_MAX_DIRS)
+    }
+  })
+})
+
 describe('text from the repository', () => {
   test('escape sequences are taken out, other control characters and overrides become spaces', () => {
     expect(printable('\x1b[31merror\x1b[0m: bad\x07 schema')).toBe('error: bad  schema')
     expect(printable('ok\u202Egnp.exe')).toBe('ok gnp.exe')
-    expect(printable('line one\nline\ttwo')).toBe('line one\nline\ttwo')
+    expect(printable('one\ttwo')).toBe('one\ttwo')
+  })
+
+  // A line break would write a line of the pane, half an emoji is text no surface can draw
+  test('line breaks and halves of an emoji become spaces, a whole emoji stays', () => {
+    for (const one of ['\n', '\r', '\x0b', '\x0c', '\x85', '\u2028', '\u2029', '\uD83D', '\uDE00']) expect(printable(`a${one}b`)).toBe('a b')
+    expect(printable('a\uD83D\uDE00b')).toBe('a\uD83D\uDE00b')
+  })
+
+  test('a name or a message is one line, any run of blanks one plain space', () => {
+    for (const blank of [' ', '\t', '\n', '\r\n', '\u00A0', '\u2003', '\u2028', '\u2800', '\u3000', '\u3164', '\uFFA0', '\u115F', '\u1160', '\u{1D159}', '\u{13441}', '\u{13442}']) {
+      expect(oneLine(`${blank}a${blank.repeat(40)}b${blank}`)).toBe('a b')
+    }
+    // What joins a family of three emoji into one picture stays
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
+    expect(oneLine(`a ${family} \u2708\uFE0F b`)).toBe(`a ${family} \u2708\uFE0F b`)
+    expect(oneLine('add-refunds')).toBe('add-refunds')
+  })
+
+  test('rows are cut at the spaces, a longer word at the end of its row, wide characters as two columns', () => {
+    expect(rowsOf('one two three', 7)).toEqual(['one two', 'three'])
+    expect(rowsOf('one two three', 13)).toEqual(['one two three'])
+    expect(rowsOf('one abcdefghij k', 4)).toEqual(['one', 'abcd', 'efgh', 'ij k'])
+    expect(rowsOf('\u65E5\u672C\u8A9E', 4)).toEqual(['\u65E5\u672C', '\u8A9E'])
+    // Never an endless cut, however narrow
+    expect(rowsOf('\u65E5a', 1)).toEqual(['\u65E5', 'a'])
+    expect(rowsOf('', 5)).toEqual([])
+  })
+
+  test("a module's name is shown on one line, a plain one as it is", () => {
+    expect(oneLine('pay\x1b[31m\x85two\u202Ethree\nfour\tfive')).toBe('pay two three four five')
+    expect(oneLine('packages/Été 2026 (v2)')).toBe('packages/Été 2026 (v2)')
   })
 
   // Every kind of escape sequence goes whole, its body with it: none leaves `]8;;…` or
@@ -111,6 +257,8 @@ describe('text from the repository', () => {
     expect(isPlainName('a\x1b[31mb')).toBe(false)
     expect(isPlainName('a\nb')).toBe(false)
     expect(isPlainName('ok\u202Egnp')).toBe(false)
+    for (const one of ['\u2028', '\u2029', '\uD83D', '\uDE00']) expect(isPlainName(`a${one}b`)).toBe(false)
+    expect(isPlainName('a\uD83D\uDE00b')).toBe(true)
     expect(isPlainName('add-refunds')).toBe(true)
   })
 
@@ -142,6 +290,25 @@ describe('text from the repository', () => {
     const run = Promise.resolve({ exitCode: 1, stdout: '', stderr: '\x1b[31mError:\x1b[0m bad schema\n' })
     await expect(runJson(run, 'openspec list')).rejects.toThrow(/^Error: bad schema$/)
   })
+
+  test("openspec's messages are one line, and none of the cuts leaves half an emoji", async () => {
+    const messageOf = (run: { exitCode: number; stdout: string; stderr: string }) => runJson(Promise.resolve(run), 'openspec list').then(() => 'no error', (err: Error) => err.message)
+    const words = "store 'x\n\u25CF Waiting on you\r\n\u2800\u2800Run it'\n"
+    expect(await messageOf({ exitCode: 1, stdout: '', stderr: words })).toBe("store 'x \u25CF Waiting on you Run it'")
+    expect(await messageOf({ exitCode: 0, stdout: words, stderr: '' })).toBe("openspec list gave no JSON: store 'x \u25CF Waiting on you Run it'")
+    // Each cut falls inside the emoji: after 2000 characters of an error, 80 of an answer
+    // that is no JSON, 256 KiB of a document
+    const HALF = /[\uD800-\uDFFF]/u
+    const cutError = await messageOf({ exitCode: 1, stdout: '', stderr: `${'e'.repeat(1999)}\u{1F600} more` })
+    expect(cutError).toBe(`${'e'.repeat(1999)} …`)
+    const cutAnswer = await messageOf({ exitCode: 0, stdout: `${'s'.repeat(79)}\u{1F600} more`, stderr: '' })
+    expect(cutAnswer).toBe(`openspec list gave no JSON: ${'s'.repeat(79)}`)
+    const start = '- [ ] 1.1 '
+    const { open } = parseTasks(`${start}${'t'.repeat(256 * 1024 - start.length - 1)}\u{1F600} more\n`)
+    expect(open).toHaveLength(1)
+    expect(open[0]!.text).not.toMatch(HALF)
+    expect(open[0]!.text).toMatch(/^t+$/)
+  })
 })
 
 // openspec reads the nearest root: an openspec/ folder with changes/, specs/ or a config.
@@ -166,7 +333,7 @@ describe('OpenSpec roots', () => {
   test('an openspec/ with no changes/, specs/ or config is no module, and is not read', async () => {
     const tree: Record<string, Item[]> = { '/repo': ['.git', 'api', 'pay'], '/repo/api': ['openspec'], '/repo/api/openspec': ['petstore.yaml'], '/repo/pay': ['openspec'], '/repo/pay/openspec': ['config.yaml'] }
     const { $, runs } = standIn(tree)
-    expect((await discover($)).paths).toEqual(['/repo/pay'])
+    expect((await discover($, await placeNow($))).paths).toEqual(['/repo/pay'])
     const read = await readModule($, '/repo/api', 'light')
     expect(read.error).toMatch(/holds no changes\/, specs\/ or config\.yaml/)
     expect(runs).toEqual([])
@@ -233,7 +400,7 @@ describe('Windows', () => {
         list: async (path: string) => (tree[path] ?? (path.endsWith('/openspec') ? ['changes'] : [])).map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })),
       },
     } as any
-    expect(await discover($)).toEqual({ base: '/home/u/a\\b', inside: '/home/u/a\\b', paths: ['/home/u/a\\b'], isCut: false })
+    expect(await discover($, await placeNow($))).toEqual({ base: '/home/u/a\\b', inside: '/home/u/a\\b', paths: ['/home/u/a\\b'], isCut: false })
   })
 
   // The session's folder with backslashes: the walk up still finds the repository top and
@@ -247,6 +414,6 @@ describe('Windows', () => {
         list: async (path: string) => (tree[path] ?? (path.endsWith('/openspec') ? ['changes'] : [])).map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })),
       },
     } as any
-    expect(await discover($)).toEqual({ base: 'C:/repo', inside: 'C:/repo', paths: ['C:/repo'], isCut: false })
+    expect(await discover($, await placeNow($))).toEqual({ base: 'C:/repo', inside: 'C:/repo', paths: ['C:/repo'], isCut: false })
   })
 })

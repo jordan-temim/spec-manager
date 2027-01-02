@@ -4,6 +4,7 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderChildren, RenderInput } from 'claude-code'
 
+import { cutText, rowsOf } from './format'
 import { TURN_D, turnSvg } from './loader'
 import { BLUE, BRAND_H, BRAND_SVG, BRAND_W, CLAY, GREEN, MUTED, WASH, turnColor } from './svg'
 import type { HelpTab, Turn } from '../types'
@@ -15,6 +16,11 @@ const help = atom({ plugin: 'spec-manager', key: 'help' } as const, '' as '' | H
 /** A frame's padding on each side; its border and padding on both sides together. */
 export const FRAME_PAD = 1
 export const FRAME_INSET = 2 * (1 + FRAME_PAD)
+
+/** What stands before each further row of `quoted`, and the least columns its rows are
+ *  cut to. */
+const QUOTE_MARK = '│ '
+const QUOTE_MIN = 4
 
 export type Kit = ReturnType<typeof kitOf>
 
@@ -126,5 +132,45 @@ export function kitOf($: EngineInterface, e: RenderInput<'Pane'>) {
     </Box>
   )
 
-  return { Box, Text, Button, Svg, Markdown, air, logo, brand, turnTag, turnCounts, legend, heading, frame }
+  /** The part of a one-line text that can show: twice the pane's columns, as the desktop
+   *  draws narrow letters on less than one. */
+  const lineOf = (text: string) => cutText(text, 2 * e.props.bodyColumns)
+
+  /** What a list leaves out, under its last item; nothing when it is whole. */
+  const more = (count: number, what = 'more') =>
+    count > 0 && (
+      <Box paddingLeft={1}>
+        <Text dimColor italic>
+          + {count} {what}
+        </Text>
+      </Box>
+    )
+
+  /**
+   * openspec's error, in `columns`: it repeats the repository's words, and may take several
+   * rows. The pane cuts the rows itself, so none wraps whatever its font, and puts "│"
+   * before each one after the first. No line of the pane's own starts with it: wherever the
+   * words fall, they never read as one. The mark has a box of its own: words read from
+   * right to left leave it on the left.
+   */
+  const quoted = (text: string, columns: number) => (
+    <Box flexDirection="column" minWidth={0}>
+      {rowsOf(text, Math.max(QUOTE_MIN, columns - QUOTE_MARK.length)).map((row, i) => (
+        <Box flexDirection="row">
+          {i > 0 && (
+            <Box flexShrink={0}>
+              <Text color="error">{QUOTE_MARK}</Text>
+            </Box>
+          )}
+          <Box flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text color="error" wrap="truncate-end">
+              {row}
+            </Text>
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  )
+
+  return { Box, Text, Button, Svg, Markdown, air, logo, brand, turnTag, turnCounts, legend, heading, frame, lineOf, more, quoted }
 }

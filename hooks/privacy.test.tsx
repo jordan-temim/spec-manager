@@ -102,6 +102,9 @@ const expectOpenSpecOnly = (seen: Seen) => {
     // Its telemetry off: nothing sent out through it
     expect(init?.env?.OPENSPEC_TELEMETRY).toBe('0')
     expect(init?.env?.DO_NOT_TRACK).toBe('1')
+    // git refuses to run: no preset is downloaded
+    expect(init?.env?.GIT_CONFIG_COUNT).toBe('no-download')
+    expect(init?.env?.GIT_CONFIG_PARAMETERS).toBe('no-download')
   })
 }
 

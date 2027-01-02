@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { HANDOVER_MS, POLL_MS } from './config'
-import { NOTHING, dir, fakeRepo, file, mountPane, ran, runCommand, startSession } from './fake-repo.test.helpers'
+import { AT_ONCE, HANDOVER_MS, POLL_MS } from './config'
+import { NOTHING, deferred, dir, fakeRepo, file, mountPane, ran, runCommand, startSession } from './fake-repo.test.helpers'
 import type { FakeRepoOptions, On } from './fake-repo.test.helpers'
 
 // The polling lives as long as the pane: gone, it stops; drawn again with nothing
@@ -45,6 +45,32 @@ test('a pane the engine no longer lists stops its polling', async ($, on) => {
   isListed = false
   expect(await pollAfterTouch(repo)).toBe(0)
   expect(await pollAfterTouch(repo)).toBe(0)
+})
+
+// The same while openspec still runs in the first modules: those not read yet are not
+test('a pane the engine no longer lists stops the refresh under way', async ($, on) => {
+  let isListed = true
+  const { promise: released, resolve: release } = deferred()
+  const names = Array.from({ length: 3 * AT_ONCE }, (_, i) => `m${i}`)
+  const repo = fakeRepo(on, {
+    tree: { '/repo': ['.git', ...names], ...Object.fromEntries(names.map(name => [`/repo/${name}`, ['openspec']])) },
+    openspec: async () => {
+      await released
+      return ran(NOTHING)
+    },
+  })
+  on('ui.panes', () => ({ value: isListed ? [{ id: 'spec-manager', title: 'Spec Manager', isShown: true, isFocused: false, isPlaced: true }] : [] }))
+  await startSession($)
+  await runCommand($)
+  await repo.clock.settle()
+  const ranIn = () => new Set(repo.runs.map(run => run.cwd)).size
+  expect(ranIn()).toBe(AT_ONCE)
+  isListed = false
+  await repo.clock.advance(POLL_MS)
+  await repo.clock.settle()
+  release()
+  await repo.clock.settle()
+  expect(ranIn()).toBe(AT_ONCE)
 })
 
 // A drawing that starts while the pane is listed and ends once it is gone from the list
@@ -138,8 +164,17 @@ test('a pane drawn nowhere yet reads nothing at each poll, and starts once drawn
 // nothing is read for it until one draws it
 test('a session start with the pane open but drawn nowhere reads nothing until it is drawn', async ($, on) => {
   let isPlaced = false
-  const repo = oneModule(on)
+  let id = 'first'
+  const repo = oneModule(on, { sessionId: () => id, onOpen: () => ({ isPlaced: false, reason: 'no-surface' }) })
   on('ui.panes', () => ({ value: [{ id: 'spec-manager', title: 'Spec Manager', isShown: false, isFocused: false, isPlaced }] }))
+  on('session.end', (_: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  await startSession($)
+  await runCommand($)
+  await repo.clock.settle()
+  // What the plugin keeps of the session goes, as a reload loses it
+  await $.session.end({ reason: 'other', sessionId: 'first', resume: { id: 'first' } })
+  id = 'second'
+  repo.runs.length = 0
   await startSession($)
   await repo.clock.settle()
   expect(repo.runs).toEqual([])

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { POLL_MS } from './config'
+import { POLL_MS, SPEC_MAX_DIRS } from './config'
 import { NOTHING, fakeRepo, file, mountPane, ran, runCommand } from './fake-repo.test.helpers'
 import type { On, TestEngine } from './fake-repo.test.helpers'
 
@@ -65,6 +65,63 @@ test('ready to archive with several specs: the count is plural, the names in the
   fakeChange(on, '## 1. Data\n\n- [x] 1.1 Table\n', { completedTasks: 1, totalTasks: 1 }, ['refunds', 'payouts'])
   await withPane($, async ui => {
     expect(await ui.find({ type: 'Text', text: /Archiving will merge 2 specs: refunds · payouts/ })).toBeDefined()
+  })
+})
+
+// More spec folders than are listed: the pane says some are missing, and never that a
+// change has none
+const MANY_SPECS = Array.from({ length: SPEC_MAX_DIRS + 50 }, (_, i) => `cap${i}`)
+const ONLY_NESTED = MANY_SPECS.map(name => `${name}/inner`)
+
+test('ready to archive with more specs than are listed: the count is a minimum', async ($, on) => {
+  fakeChange(on, '## 1. Data\n\n- [x] 1.1 Table\n', { completedTasks: 1, totalTasks: 1 }, MANY_SPECS)
+  await withPane($, async ui => {
+    expect(await ui.find({ type: 'Text', text: new RegExp(`Archiving will merge at least ${SPEC_MAX_DIRS} specs: cap0 · cap1 ·`) })).toBeDefined()
+  })
+})
+
+test('a plan to review with more specs than are listed: the first ones, then a line saying so', async ($, on) => {
+  fakeChange(on, '## 1. Data\n\n- [ ] 1.1 Table\n', { completedTasks: 0, totalTasks: 1 }, MANY_SPECS)
+  await withPane($, async ui => {
+    expect(await ui.find({ key: `spec:${CHANGE}/specs/cap${SPEC_MAX_DIRS - 1}/spec.md` })).toBeDefined()
+    expect(await ui.find({ key: `spec:${CHANGE}/specs/cap${SPEC_MAX_DIRS}/spec.md` })).toBe(undefined)
+    expect(await ui.find({ type: 'Text', text: /Not shown here: 50 folders or links/ })).toBeDefined()
+  })
+})
+
+test('a plan to review with all its specs listed says nothing of a limit', async ($, on) => {
+  fakeChange(on, '## 1. Data\n\n- [ ] 1.1 Table\n', { completedTasks: 0, totalTasks: 1 }, MANY_SPECS.slice(0, SPEC_MAX_DIRS))
+  await withPane($, async ui => {
+    expect(await ui.find({ key: `spec:${CHANGE}/specs/cap${SPEC_MAX_DIRS - 1}/spec.md` })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Not shown here/ })).toBe(undefined)
+  })
+})
+
+test('no spec found among the folders listed: said as not shown, never as none', async ($, on) => {
+  let isDone = false
+  fakeRepo(on, {
+    tree: {
+      '/repo': ['.git', 'packages'],
+      '/repo/packages': ['paiement'],
+      [MODULE]: ['openspec'],
+      [CHANGE]: ['specs', file('tasks.md')],
+      [`${CHANGE}/specs`]: MANY_SPECS,
+      ...Object.fromEntries(MANY_SPECS.map(name => [`${CHANGE}/specs/${name}`, ['inner']])),
+      ...Object.fromEntries(ONLY_NESTED.map(name => [`${CHANGE}/specs/${name}`, [file('spec.md')]])),
+    },
+    files: path => (path === `${CHANGE}/tasks.md` ? `## 1. Data\n\n- [${isDone ? 'x' : ' '}] 1.1 Table\n` : undefined),
+    openspec: ({ command }) => {
+      if (command === 'status') return ran({ changes: [{ changeName: 'add-refunds', artifacts: ['proposal', 'specs', 'tasks'].map(id => ({ id, status: 'done' })) }] })
+      return ran(command === 'list' ? { changes: [{ name: 'add-refunds', completedTasks: isDone ? 1 : 0, totalTasks: 1 }] } : NOTHING)
+    },
+  })
+  await withPane($, async ui => {
+    expect(await ui.find({ type: 'Text', text: /Not shown here: 150 folders or links/ })).toBeDefined()
+  })
+  isDone = true
+  await withPane($, async ui => {
+    expect(await ui.find({ type: 'Text', text: /Not shown here: 150 folders or links/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Archiving will merge/ })).toBe(undefined)
   })
 })
 

@@ -88,6 +88,34 @@ test('two sessions in one process keep their own modules', async ($, on) => {
   expect(await drawn($, /catalogue-change/)).toBe(undefined)
 })
 
+// Each polls its own repository for as long as it lasts: the command typed in the other one,
+// another session's, stops nothing here
+test('with session ids, the command typed by one session leaves the other one polling', async ($, on) => {
+  let current: keyof typeof REPOS = 'a'
+  const grown: string[] = []
+  const grow = (repo: string) => `${repo}/packages/${MODULES[repo]}/openspec`
+  const { clock, runs } = fakeRepo(on, {
+    sessionId: () => current,
+    cwd: () => REPOS[current],
+    tree: () => ({ ...TREE, [grow(REPOS.a)]: ['changes', ...grown], [grow(REPOS.b)]: ['changes', ...grown] }),
+    openspec: OPENSPEC,
+  })
+  for (const session of ['a', 'b'] as const) {
+    current = session
+    await startSession($, REPOS[session])
+    await run($, '')
+    await clock.settle()
+  }
+  for (const folder of ['specs', 'archive']) {
+    const before = runs.length
+    grown.push(folder)
+    await clock.advance(POLL_MS)
+    await clock.settle()
+    const polled = new Set(runs.slice(before).map(({ cwd }) => cwd))
+    expect(polled).toEqual(new Set(Object.keys(CHANGES)))
+  }
+})
+
 // /clear ends the session and the process goes on under a new id, with no new
 // session.start: the pane keeps its state and its timers across it
 test('after /clear, the pane goes on with its state and its countdown', async ($, on) => {
@@ -252,8 +280,9 @@ test('with neither a session id nor a folder, a session shares no state and keep
   expect(isKept(first)).toBe(false)
   expect(isKept(second)).toBe(false)
   expect(await endedKey($, '')).toBe('')
-  // Never polled: no close could find its timers to stop them
+  // Never polled, even with a repository to poll: no close could find its timers to stop them
   first.hasOpened = true
+  first.place = { cwd: REPOS.a, base: REPOS.a }
   await arm($, first)
   expect(first.timers).toEqual([])
 })

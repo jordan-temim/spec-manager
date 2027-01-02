@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { DISCOVER_EVERY_MS, POLL_MS } from './config'
-import { fakeRepo, file, mountPane, never, ran, runCommand } from './fake-repo.test.helpers'
+import { deferred, fakeRepo, file, mountPane, never, ran, runCommand } from './fake-repo.test.helpers'
 import type { FakeTree, On } from './fake-repo.test.helpers'
 import { turnSvg } from './loader'
 import { BLUE, CLAY, dotsSvg } from './svg'
@@ -149,6 +149,97 @@ test('spec ids and archived names are drawn without their control characters', a
   expect(text).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/)
   await ui.unmount()
 })
+
+// The search leaves out a folder below its start whose name holds a control character, but
+// the folder it starts in and the one the session sits in are listed whatever their names
+const ODD = 'pay\x1b[31m\x85two\u202Ethree\nfour'
+const ODD_SHOWN = 'pay two three four'
+for (const [where, cwd, tree] of [
+  ['around the session', `/repo/${ODD}`, { '/repo': ['.git', ODD, 'catalogue'], [`/repo/${ODD}`]: ['openspec'], '/repo/catalogue': ['openspec'] }],
+  ['at the repository top', `/${ODD}`, { [`/${ODD}`]: ['.git', 'openspec', 'catalogue'], [`/${ODD}/catalogue`]: ['openspec'] }],
+] as [string, string, FakeTree][]) {
+  test(`a module ${where} is named without its control characters, and still opens`, async ($, on) => {
+    const { runs } = fakeRepo(on, { cwd, tree })
+    for (const surface of ['desktop', 'terminal'] as const) {
+      expect((await runCommand($, 'all')).text).toBe('Showing every OpenSpec module.')
+      const ui = await mountPane($, { surface })
+      const overview = (await read(ui)).text
+      expect(overview).toContain('MODULES 2')
+      expect(overview).toContain(ODD_SHOWN)
+      expect(overview).not.toMatch(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/)
+      // Its button opens it by its path, which stays as it is
+      await ui.press({ key: `open:${cwd}` })
+      const page = (await read(ui)).text
+      expect(page).toContain(`${ODD_SHOWN} · 1 other module`)
+      expect(page).not.toMatch(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/)
+      await ui.unmount()
+    }
+    expect(runs.some(run => run.cwd === cwd)).toBe(true)
+    // The command's answers name it the same way
+    expect((await runCommand($, 'pay')).text).toBe(`Showing ${ODD_SHOWN}.`)
+    const unknown = (await runCommand($, 'billing')).text
+    expect(unknown).toContain(ODD_SHOWN)
+    expect(unknown).not.toMatch(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/)
+    // Both names hold an "a"
+    expect((await runCommand($, 'a')).text).toMatch(new RegExp(`^Several modules match "a": .*${ODD_SHOWN}`))
+  })
+}
+
+// The search leaves out a folder named with a control character or an override, but the
+// module around the session's folder is always listed: its name is cleaned where it is made
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`on the ${surface}, a module in a session folder named with control characters is drawn without them`, async ($, on) => {
+    const ODD = '/repo/pa\x07y\x1b[31m\u202Eout\nnow'
+    const CLEAN = 'pa y out now'
+    const UNSAFE = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/
+    // The session's folder holds no openspec/ yet: the two other modules are read first
+    const tree: FakeTree = { '/repo': ['.git', 'catalogue', 'livraison'], '/repo/catalogue': ['openspec'], '/repo/livraison': ['openspec'], [ODD]: [] }
+    const held = deferred()
+    let isHeld = false
+    const { clock } = fakeRepo(on, {
+      tree,
+      cwd: ODD,
+      openspec: async () => {
+        if (isHeld) await held.promise
+        return ran({ changes: [], specs: [] })
+      },
+    })
+    const drawn = async () => {
+      const ui = await mountPane($, { surface })
+      const { text } = await read(ui)
+      await ui.unmount()
+      return text
+    }
+    await runCommand($)
+    await clock.settle()
+
+    // `openspec init` in it, and openspec slow to answer: picked, named by its path alone
+    tree[ODD] = ['openspec']
+    isHeld = true
+    await runCommand($)
+    let text = ''
+    for (let i = 0; i < 20 && !text.includes('Loading module'); i++) text = await drawn()
+    expect(text).toContain(`${CLEAN} · 2 other modules`)
+    expect(text).not.toMatch(UNSAFE)
+
+    // Read: its own page, then its line in the overview
+    held.resolve()
+    await clock.settle()
+    text = await drawn()
+    expect(text).toContain(`${CLEAN} · 2 other modules`)
+    expect(text).toContain('CHANGES')
+    expect(text).not.toMatch(UNSAFE)
+    await runCommand($, 'all')
+    text = await drawn()
+    expect(text).toContain('MODULES 3')
+    expect(text).toContain(CLEAN)
+    expect(text).not.toMatch(UNSAFE)
+
+    // What the command answers
+    expect((await runCommand($, 'out')).text).toBe(`Showing ${CLEAN}.`)
+    expect((await runCommand($, 'billing')).text).toBe(`No OpenSpec module matches "billing". Modules: ${CLEAN}, catalogue, livraison`)
+  })
+}
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`on the ${surface}, the help's Marks tab shows each mark as the pane draws it`, async ($, on) => {

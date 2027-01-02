@@ -1,7 +1,10 @@
 // The pane's rules, from what OpenSpec says: each change's phase and steps, who takes the
-// next step, the module summaries, the module names and what may be read. Pure, no `$`.
+// next step, the module summaries, the module names, what may be read and how much of it is
+// kept. Pure, no `$`.
 
-import type { Artifact, Change, ModuleData, ModuleSummary, Progress, Task } from '../types'
+import { LINES_DRAWN, LIST_KEPT, NUM_KEPT, SPEC_DEPTH, TEXT_KEPT } from './config'
+import { cutText, oneLine } from './format'
+import type { Artifact, Change, ModuleData, ModuleSummary, Progress, Task, UnshownSpecs } from '../types'
 
 /** The `selected` value of the overview, and the `/spec-manager all` argument. */
 export const ALL = 'all'
@@ -158,14 +161,27 @@ export const countTurns = (changes: Pick<Change, 'turn'>[]) => {
   return { youCount, aiCount: changes.length - youCount }
 }
 
-/** A module as the overview shows it. */
-export function summarizeModule(base: string, data: ModuleData): ModuleSummary {
+/** The same over a whole module, the changes left out of its list included. */
+export const moduleTurns = ({ changes, changesLeftOut }: ModuleData) => {
+  const { youCount, aiCount } = countTurns(changes)
+  return { youCount: youCount + (changesLeftOut?.youCount ?? 0), aiCount: aiCount + (changesLeftOut?.aiCount ?? 0) }
+}
+
+/** The modules as the overview shows them, with at most `LINES_DRAWN` change lines in all. */
+export function summarizeModules(base: string, all: ModuleData[]): ModuleSummary[] {
+  const lines = shares(all.map(data => data.changes.length), LINES_DRAWN)
+  return all.map((data, i) => summarizeModule(base, data, lines[i]))
+}
+
+/** A module as the overview shows it, with at most `lines` change lines. */
+function summarizeModule(base: string, data: ModuleData, lines?: number): ModuleSummary {
+  const turns = moduleTurns(data)
   return {
-    name: moduleName(base, data.path),
+    name: oneLine(moduleName(base, data.path)),
     path: data.path,
-    changeCount: data.changes.length,
-    ...countTurns(data.changes),
-    changeLines: data.changes.map(change => {
+    changeCount: turns.youCount + turns.aiCount,
+    ...turns,
+    changeLines: data.changes.slice(0, lines).map(change => {
       const stepper = steps(change)
       return { name: change.name, step: stepper.findIndex(s => s.state === 'current'), steps: stepper.length, turn: change.turn }
     }),
@@ -175,13 +191,93 @@ export function summarizeModule(base: string, data: ModuleData): ModuleSummary {
 }
 
 // ---------------------------------------------------------------------------------------
+// Limits: how much of a module is kept and drawn (config.ts)
+
+/** What each size gets of `room`: all of it while they fit together. Past that, the
+ *  smaller ones are still served whole and the largest share what is left evenly, so one
+ *  oversized change never empties the others. */
+export function shares(sizes: number[], room: number): number[] {
+  const given = sizes.map(() => 0)
+  const smallestFirst = sizes.map((_, i) => i).sort((a, b) => sizes[a]! - sizes[b]!)
+  let left = Math.max(0, room)
+  smallestFirst.forEach((i, served) => {
+    given[i] = Math.min(sizes[i]!, Math.floor(left / (sizes.length - served)))
+    left -= given[i]!
+  })
+  return given
+}
+
+/** The characters a value takes in the state, with the comma after it. */
+const jsonSize = (value: unknown) => JSON.stringify(value).length + 1
+
+const cut = (text: string) => cutText(text, TEXT_KEPT)
+const cutTask = <T extends Task>(task: T): T => ({ ...task, id: cut(task.id), text: cut(task.text) })
+
+/** The first items that fit together in `room` characters. */
+function firstItems<T>(items: T[], room: number): { kept: T[]; size: number } {
+  const kept: T[] = []
+  let size = 0
+  for (const item of items) {
+    const itemSize = jsonSize(item)
+    if (size + itemSize > room) break
+    size += itemSize
+    kept.push(item)
+  }
+  return { kept, size }
+}
+
+/**
+ * A change cut to the limits: each text, each list, then `chars` characters in all. The
+ * tasks, by far the most numerous, are served last: the digest and the sections' headings
+ * are only cut once no task is left.
+ */
+export function cutChange(change: Change, chars: number): Change {
+  const { digest, sections } = change
+  const bare: Change = {
+    ...change,
+    sections: [],
+    digest: { ...digest, ...(digest.why ? { why: cut(digest.why) } : {}), specs: [], decisions: [], openQuestions: [] },
+    ...(change.aiNext ? { aiNext: cutTask(change.aiNext) } : {}),
+  }
+  let left = chars - jsonSize(bare)
+  const leftOut = { sections: 0, specs: 0, decisions: 0, openQuestions: 0, ...change.leftOut }
+  const keep = <T>(name: keyof typeof leftOut, items: T[], cutItem: (item: T) => T): T[] => {
+    const { kept, size } = firstItems(items.slice(0, LIST_KEPT).map(cutItem), left)
+    left -= size
+    leftOut[name] += items.length - kept.length
+    return kept
+  }
+  const specs = keep('specs', digest.specs, spec => spec)
+  const decisions = keep('decisions', digest.decisions, cut)
+  const openQuestions = keep('openQuestions', digest.openQuestions, cut)
+  const headings = keep('sections', sections, section => ({ ...section, num: cutText(section.num, NUM_KEPT), title: cut(section.title), tasks: [] }))
+  const tasks = headings.map((_, i) => sections[i]!.tasks.slice(0, LIST_KEPT).map(cutTask))
+  const rooms = shares(tasks.map(list => list.reduce((size, task) => size + jsonSize(task), 0)), left)
+  return {
+    ...bare,
+    sections: headings.map((heading, i) => ({ ...heading, tasks: firstItems(tasks[i]!, rooms[i]!).kept })),
+    digest: { ...bare.digest, specs, decisions, openQuestions },
+    ...(Object.values(leftOut).some(n => n > 0) ? { leftOut } : {}),
+  }
+}
+
+/** A module's changes cut to take `chars` characters together: the longest ones are cut,
+ *  the others stay whole. */
+export function cutChanges(changes: Change[], chars: number): Change[] {
+  const sizes = changes.map(jsonSize)
+  const rooms = shares(sizes, chars)
+  return changes.map((change, i) => (sizes[i]! > rooms[i]! ? cutChange(change, rooms[i]!) : change))
+}
+
+// ---------------------------------------------------------------------------------------
 // Paths: what may be read, and how a spec is named
 
 /** A name usable as one folder, of a change or a module: never empty, `.`, `..`, nor
- *  holding a separator that would make it a path, nor a control character or a
- *  bidirectional override: drawn, those would break or disguise the pane. */
+ *  holding a separator that would make it a path, nor a control character, a line break,
+ *  a bidirectional override or half an emoji: drawn, those would break or disguise the
+ *  pane. */
 export const isPlainName = (name: unknown): name is string =>
-  typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && !/[/\\\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(name)
+  typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && !/[/\\\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(name)
 
 /** A document the pane may read: a .md file inside the change's own folder, with no
  *  empty, `.` or `..` part in its path that could lead out of it. */
@@ -200,4 +296,32 @@ export const specName = (file: string) => {
   const at = path.lastIndexOf('/specs/')
   if (at < 0) return path.replace(/\/spec\.md$/, '').split('/').pop() ?? ''
   return path.slice(at + '/specs/'.length).replace(/\/spec\.md$/, '')
+}
+
+/** Whether a path in a change's folder, or the pattern a schema writes a document to, is
+ *  under the change's specs/. `./specs/` too, as OpenSpec reads it, and in any case: where
+ *  the file system ignores it, `Specs/` is the same folder. */
+export const isUnderSpecs = (path: string) => /^(?:\.?\/)*specs\//i.test(path.replace(/\\/g, '/'))
+
+/** An entry under a change's specs/ that is no spec the pane lists, by its path in the
+ *  change's folder: a file, or a folder or a link not gone into. */
+export type PassedOver = { path: string; isFile: boolean }
+
+/** What the specs listed (`shown`, by their paths in the change's folder) leave out: the
+ *  folders and links passed over, and the files. Of the files passed over, the .md ones,
+ *  and every one openspec lists (`listed`), wherever the schema has it written; without
+ *  openspec's word, every one of them. A file in a folder counted is not counted again. */
+export function unshownSpecs(passed: PassedOver[], shown: string[], listed?: string[]): UnshownSpecs {
+  const folders = new Set(passed.filter(one => !one.isFile).map(one => one.path))
+  const shownFiles = new Set(shown)
+  // No folder passed over is deeper than one level below the last one read
+  const isCounted = (file: string) => {
+    const parts = file.split('/', SPEC_DEPTH + 2)
+    return parts.some((_, i) => folders.has(parts.slice(0, i + 1).join('/')))
+  }
+  const files = new Set([
+    ...passed.filter(one => one.isFile && (!listed || /\.md$/i.test(one.path))).map(one => one.path),
+    ...(listed ?? []).filter(file => !shownFiles.has(file) && !isCounted(file)),
+  ])
+  return { folders: folders.size, files: files.size }
 }

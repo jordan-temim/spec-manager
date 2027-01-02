@@ -3,7 +3,7 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import { ago, footer } from './format'
+import { ago, footer, oneLine } from './format'
 import type { PaneClock } from './format'
 import type { Kit } from './kit'
 import { select } from './refresh'
@@ -33,7 +33,7 @@ function rankActive(modules: ModuleSummary[]) {
 }
 
 export function overviewPage($: EngineInterface, kit: Kit, { modules, session, clock }: OverviewState) {
-  const { Box, Text, Button, Svg, air, brand, turnTag, turnCounts, legend, heading, frame } = kit
+  const { Box, Text, Button, Svg, air, brand, turnTag, turnCounts, legend, heading, frame, lineOf, more } = kit
   const active = rankActive(modules)
   const idle = modules.filter(m => m.changeCount === 0 && !m.error)
   const failing = modules.filter(m => m.error)
@@ -54,7 +54,7 @@ export function overviewPage($: EngineInterface, kit: Kit, { modules, session, c
     <Box flexDirection="row" alignItems="center">
       <Box flexGrow={1} flexShrink={1} minWidth={0}>
         <Text bold={!isDim} dimColor={isDim} wrap="truncate-end">
-          {m.name}
+          {lineOf(oneLine(m.name))}
         </Text>
       </Box>
       {detail !== '' && (
@@ -106,6 +106,7 @@ export function overviewPage($: EngineInterface, kit: Kit, { modules, session, c
     >
       {moduleHeader(m, { detail: m.lastModified && clock.now !== undefined ? ago(m.lastModified, clock.now) : '' })}
       {m.changeLines.map(changeLine)}
+      {more(m.changeCount - m.changeLines.length)}
     </Box>
   )
 
@@ -115,7 +116,7 @@ export function overviewPage($: EngineInterface, kit: Kit, { modules, session, c
       {moduleHeader(m, { isDim: true })}
       {m.error && (
         <Box paddingLeft={2} minWidth={0}>
-          <Text color="error" wrap="truncate-end">openspec: {m.error}</Text>
+          <Text color="error" wrap="truncate-end">openspec: {lineOf(oneLine(m.error))}</Text>
         </Box>
       )}
     </Box>
