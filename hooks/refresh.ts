@@ -6,7 +6,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { AT_ONCE, DISCOVER_EVERY_MS, PANE, POLL_MS, RETRY_FAILED_MS } from './config'
 import { discover, openspecAppeared, signature } from './discover'
-import { isSamePlace, isSameSearch, repoTopOf, sessionFolder, slashed } from './files'
+import { isSamePlace, isSameSearch, isSameTyping, repoTopOf, sessionFolder, slashed } from './files'
 import { oneLine } from './format'
 import { ALL, effectiveSelection, summarizeModules } from './model'
 import { NEEDS_PRESETS } from './openspec'
@@ -76,6 +76,7 @@ export async function openHere($: EngineInterface, s: Session): Promise<string |
   // Typed again in the same folder, a look that fails leaves its top as it was known
   const here = { cwd, base: top ?? (s.place?.cwd === cwd ? s.place.base : undefined) }
   // Written to the view first: a state whose place is not the view's lets go of the pane
+  const known = s.place
   let before: TypedPlace | undefined
   await update($, view, old => {
     before = old.place
@@ -85,9 +86,9 @@ export async function openHere($: EngineInterface, s: Session): Promise<string |
   s.presumed = undefined
   // The same object as long as the place is the same: a search under way is still good
   if (!isSamePlace(s.place, here)) s.place = here
-  // Typed somewhere else than the pane was: what it shows, and the modules known, are not
-  // this place's
-  if (before && !isSameSearch(before, here)) {
+  // Typed somewhere else than the pane was, or than this state, which a /clear may hand over
+  // from another repository: what it shows, and the modules known, are not this place's
+  if ([before, known, s.discovery?.place].some(place => place && !isSameSearch(place, here))) {
     s.discovery = undefined
     // What the command asked for there is not asked for here
     if (s.pending) s.pending.asked = []
@@ -139,7 +140,14 @@ async function settlePlace($: EngineInterface, s: Session, presumed: TypedPlace)
 /** Takes back the place the command was typed in from the one kept with the view, once a
  *  reload lost the session's own. */
 export async function restorePlace($: EngineInterface, s: Session): Promise<void> {
-  followPane(s, await read($, view))
+  const shown = await read($, view)
+  followPane(s, shown)
+  // A state handed over by /clear may be of another repository than the pane is on
+  if (s.place && shown.place && !isSameTyping(s.place, shown.place)) {
+    s.place = shown.place
+    s.discovery = undefined
+    if (s.pending) s.pending.asked = []
+  }
 }
 
 /**
@@ -224,7 +232,7 @@ async function initialSelection($: EngineInterface, { base, inside, paths }: Dis
  *  module read in full. Returns what is actually shown. `isAsked`: by /spec-manager, not by
  *  a button (RefreshOptions). */
 export async function select($: EngineInterface, s: Session, wanted: string, isAsked = false): Promise<string> {
-  const { discovery } = s
+  const { discovery, place } = s
   const selected = discovery ? (effectiveSelection(wanted, discovery.paths) ?? wanted) : wanted
   const cached = s.reads.cache.get(selected)
   // The command typed in another folder since (isPaneOf): the pane is no longer here to
@@ -234,7 +242,7 @@ export async function select($: EngineInterface, s: Session, wanted: string, isA
     isShown = isPaneOf(s, old)
     return isShown ? { ...old, selected, selectedData: cached } : old
   })
-  if (isShown && selected !== ALL) void loadSelected($, s, selected, isAsked)
+  if (isShown && selected !== ALL) void loadSelected($, s, selected, isAsked && isSameTyping(place, s.place))
   // Remembered after it is shown: a store that fails costs the next session's pick, never
   // this one
   if (discovery) await $.store.set(selectionKey(discovery.base), selected).catch(() => undefined)
@@ -273,6 +281,8 @@ export type RefreshOptions = {
   /** The modules /spec-manager was just typed for: there, openspec may download the presets
    *  it lacks. Never given for a poll, a reload or a button. */
   asked?: Asked
+  /** Where it was typed for them; the session's place by default. */
+  askedIn?: TypedPlace
 }
 
 /** Every module, or these ones. */
@@ -282,9 +292,9 @@ const bothAsked = (one: Asked, other: Asked): Asked => (one === 'all' || other =
 
 /** /spec-manager typed for modules already read: reads again those that
  *  failed, or whose presets wait for it. A refresh under way may be about to find one, so this one then follows it. */
-export function readAsked($: EngineInterface, s: Session, asked: Asked): void {
+export function readAsked($: EngineInterface, s: Session, asked: Asked, askedIn?: TypedPlace): void {
   const isWaiting = [...s.reads.cache].some(([path, data]) => data.error !== undefined && isAskedFor(asked, path))
-  if (isWaiting || s.running) void refresh($, s, { asked }).catch(ignore)
+  if (isWaiting || s.running) void refresh($, s, { asked, askedIn }).catch(ignore)
 }
 
 /**
@@ -293,20 +303,24 @@ export function readAsked($: EngineInterface, s: Session, asked: Asked): void {
  * right after it rather than dropped: the one under way may have searched already. Closing
  * the pane drops it, and stops the one under way.
  */
-export function refresh($: EngineInterface, s: Session, { force = false, rediscover = false, asked = [] }: RefreshOptions = {}): Promise<void> {
+export function refresh($: EngineInterface, s: Session, { force = false, rediscover = false, asked = [], askedIn = s.place }: RefreshOptions = {}): Promise<void> {
+  // `askedIn` is kept with what was asked: the command may be typed in another repository
+  // before this refresh gets to the modules, and it asked for none there
   if (s.running) {
     if (force || rediscover || asked.length > 0) {
+      const { pending } = s
       s.pending = {
-        rediscover: (s.pending?.rediscover ?? false) || rediscover,
-        force: (s.pending?.force ?? false) || force,
-        asked: bothAsked(s.pending?.asked ?? [], asked),
+        rediscover: (pending?.rediscover ?? false) || rediscover,
+        force: (pending?.force ?? false) || force,
+        asked: pending && isSameTyping(pending.askedIn, askedIn) ? bothAsked(pending.asked, asked) : asked,
+        askedIn,
       }
     }
     return s.running
   }
   const run = async () => {
     try {
-      await refreshOnce($, s, { force, rediscover, asked })
+      await refreshOnce($, s, { force, rediscover, asked, askedIn })
       while (s.pending) {
         const again = s.pending
         s.pending = undefined
@@ -323,7 +337,7 @@ export function refresh($: EngineInterface, s: Session, { force = false, redisco
   return current
 }
 
-async function refreshOnce($: EngineInterface, s: Session, { force, rediscover, asked }: Required<RefreshOptions>): Promise<void> {
+async function refreshOnce($: EngineInterface, s: Session, { force, rediscover, asked, askedIn }: Required<Omit<RefreshOptions, 'askedIn'>> & Pick<RefreshOptions, 'askedIn'>): Promise<void> {
   // The pane is closed: nothing to read for
   if (!s.hasOpened) return
   // Closed since this refresh started, even if opened again meanwhile: opening the pane
@@ -337,9 +351,9 @@ async function refreshOnce($: EngineInterface, s: Session, { force, rediscover, 
   try {
     const now = await $.clock.now()
     const discovery = await currentDiscovery($, s, now, rediscover)
-    // Typed in another folder while the search ran, which then went on there: the modules
-    // asked for were the first one's
-    const askedHere = s.place?.cwd === typed?.cwd ? asked : []
+    // Typed in another repository since, even while the search ran, which then went on
+    // there: the modules asked for were the first one's
+    const askedHere = isSameTyping(s.place, askedIn) ? asked : []
     // The command may be typed in another repository at any moment from here on: what was
     // found in this one is then neither read nor shown
     const isWanted = (shown: View) => isPaneOf(s, shown) && s.place !== undefined && isSameSearch(discovery.place, s.place)

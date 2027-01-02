@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { parseDesign, parseTasks, specCounts, stripComments, whyLine } from './documents'
 import { clip, fileUrl, mdHref, mdText } from './format'
-import { artifactsFrom, artifactsFromFiles, effectiveSelection, isDocOf, isNotInstalled, isPlainName, moduleName, nextStep, partialMatches, resolveModule, specName, steps } from './model'
+import { artifactsFrom, artifactsFromFiles, effectiveSelection, isDocOf, isNotInstalled, isClearName, isPlainName, matchModule, moduleName, namesOf, nextStep, partialMatches, specName, steps } from './model'
 import type { Artifact, Change } from '../types'
 
 const TASKS = `# Tasks
@@ -284,6 +284,11 @@ describe('stepper', () => {
 describe('modules', () => {
   const base = '/repo'
   const paths = ['/repo', '/repo/packages/paiement', '/repo/packages/catalogue', '/repo/apps/web']
+  /** The module the words open, where one is: what else they match is told by matchModule. */
+  const resolveModule = (arg: string, paths: string[], base: string) => {
+    const match = matchModule(arg, paths, base)
+    return match.kind === 'found' ? match.path : undefined
+  }
 
   test('names a module by its path under the repo, the repo itself by its folder', () => {
     expect(moduleName(base, '/repo/packages/paiement')).toBe('packages/paiement')
@@ -302,16 +307,40 @@ describe('modules', () => {
     // "pay" is a module's whole name, and the start of the two others'
     expect(resolveModule('pay', several, base)).toBe('/repo/packages/pay')
     // A fragment in several names opens none: the command lists them instead
-    expect(resolveModule('ay', several, base)).toBe(undefined)
+    expect(matchModule('ay', several, base)).toEqual({ kind: 'several', paths: several })
     expect(partialMatches('ay', several, base)).toEqual(several)
     // In one name only, it opens that one
     expect(resolveModule('ment', several, base)).toBe('/repo/apps/payments')
+  })
+
+  test('a top folder and a folder in it of the same name are told apart by names that open them', () => {
+    const same = ['/work/app', '/work/app/app']
+    expect(matchModule('app', same, '/work/app')).toEqual({ kind: 'several', paths: same })
+    const names = namesOf('/work/app', same)
+    expect(names).toEqual(['work/app', 'work/app/app'])
+    expect(names.map(name => resolveModule(name, same, '/work/app'))).toEqual(same)
+    expect(namesOf(base, paths)).toEqual(['repo', 'packages/paiement', 'packages/catalogue', 'apps/web'])
   })
 
   test('a name is found whatever its case', () => {
     expect(resolveModule('Paiement', paths, base)).toBe('/repo/packages/paiement')
     expect(resolveModule('PACKAGES/catalogue', paths, base)).toBe('/repo/packages/catalogue')
     expect(partialMatches('PAIE', paths, base)).toEqual(['/repo/packages/paiement'])
+  })
+
+  test('words that name several modules open none of them, whatever the order found', () => {
+    const twins = ['/repo/aaa/cart', '/repo/services/cart']
+    for (const found of [twins, [...twins].reverse()]) expect(matchModule('cart', found, base)).toEqual({ kind: 'several', paths: found })
+    expect(matchModule('services/cart', twins, base)).toEqual({ kind: 'found', path: '/repo/services/cart', others: [] })
+    // Told apart by their case alone: as typed, else none
+    const cases = ['/repo/Services/cart', '/repo/services/cart']
+    expect(matchModule('services/cart', cases, base)).toEqual({ kind: 'found', path: '/repo/services/cart', others: ['/repo/Services/cart'] })
+    expect(matchModule('SERVICES/cart', cases, base)).toEqual({ kind: 'several', paths: cases })
+  })
+
+  test('a whole name opens its module, and tells of the others it ends', () => {
+    expect(matchModule('cart', ['/repo/services/cart', '/repo/cart'], base)).toEqual({ kind: 'found', path: '/repo/cart', others: ['/repo/services/cart'] })
+    expect(matchModule('cart', ['/repo/services/cart', '/repo/cart-old'], base)).toEqual({ kind: 'found', path: '/repo/services/cart', others: [] })
   })
 
   test('a module named "all" is picked by its path, the bare word being the overview\'s', () => {
@@ -323,7 +352,7 @@ describe('modules', () => {
   test('"all" or nothing means the overview, an unknown name nothing', () => {
     expect(resolveModule('all', paths, base)).toBe('all')
     expect(resolveModule('  ', paths, base)).toBe('all')
-    expect(resolveModule('billing', paths, base)).toBe(undefined)
+    expect(matchModule('billing', paths, base)).toEqual({ kind: 'none' })
   })
 })
 
@@ -416,20 +445,13 @@ describe('Windows line endings', () => {
 })
 
 describe('spec paths from openspec', () => {
-  test('a spec is named from the end of its path, wherever the path starts', () => {
-    expect(specName('/repo/pay/openspec/changes/add-refunds/specs/refunds/spec.md')).toBe('refunds')
-    // Resolved through a symlink: not under the folder the pane knows
-    expect(specName('/private/var/repo/pay/openspec/changes/add-refunds/specs/refunds/spec.md')).toBe('refunds')
-    expect(specName('openspec/changes/add-refunds/specs/billing/refunds/spec.md')).toBe('billing/refunds')
-  })
-
-  test('a Windows path names its capability', () => {
-    expect(specName('C:\\repo\\pay\\openspec\\changes\\a\\specs\\refunds\\spec.md')).toBe('refunds')
-  })
-
-  test('a path with no specs/ folder is named by the folder its spec.md sits in', () => {
-    expect(specName('refunds/spec.md')).toBe('refunds')
-    expect(specName('specs/refunds/spec.md')).toBe('refunds')
+  test('a spec is named by its folders under the specs/ of its change', () => {
+    const change = '/repo/specs/pay/openspec/changes/add-refunds'
+    expect(specName(`${change}/specs/refunds/spec.md`, change)).toBe('refunds')
+    expect(specName(`${change}/specs/billing/refunds/spec.md`, change)).toBe('billing/refunds')
+    // A capability folder named `specs` is part of the name
+    expect(specName(`${change}/specs/payments/specs/docs/spec.md`, change)).toBe('payments/specs/docs')
+    expect(specName(`${change}/specs/auth/specs/spec.md`, change)).toBe('auth/specs')
   })
 
 })
@@ -534,6 +556,8 @@ describe('file links', () => {
   test('spaces, accents, # and ? escaped; a Windows path gets its third slash', () => {
     expect(fileUrl('/repo/mes docs/écran#1?.md')).toBe('file:///repo/mes%20docs/%C3%A9cran%231%3F.md')
     expect(fileUrl('C:\\repo\\design.md')).toBe('file:///C:/repo/design.md')
+    // Elsewhere a `\` is part of a name: the link stays on the file shown
+    expect(fileUrl('/repo/pay\\api/tasks.md')).toBe('file:///repo/pay%5Capi/tasks.md')
     // A folder named with character references stays that name, never a way up
     expect(fileUrl('/repo/specs/&period;&period;&sol;x/spec.md')).toBe('file:///repo/specs/%26period;%26period;%26sol;x/spec.md')
   })
@@ -597,6 +621,17 @@ describe('what the pane may read', () => {
   test("a change's name is one folder, never a path", () => {
     for (const name of ['add-refunds', 'add refunds', 'v2.1-fix', '...x']) expect(isPlainName(name)).toBe(true)
     for (const name of ['', '.', '..', 'a/b', '../etc', 'a\\b', 'a\u0000b', 42, undefined, null]) expect(isPlainName(name)).toBe(false)
+  })
+
+  test('a name that could pass for another one is not clear', () => {
+    const family = '\u{1F468}\u200D\u{1F469}'
+    for (const name of ['add-refunds', 'add refunds', 'é', '\u0646\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645', family, '\u2764\uFE0F', `go ${family}`]) expect(isClearName(name)).toBe(true)
+    for (const name of ['1\uFE0F\u20E3-step', '\u{1F680}', '\u652F\u4ED8', '\u652F\u3000\u4ED8', '\u0915\u094D\u200D\u0937']) expect(isClearName(name)).toBe(true)
+    // Each draws as the same name without it, or with a plain space
+    for (const name of ['\u652F\u200D\u4ED8', '\u05D0\u200D\u05D1', '\u{1F680}\uFE0F', '1\uFE0F', 'a\u00A0b', 'a\u2003b', 'a\u2800b', 'a\uFFF9b']) expect(isClearName(name)).toBe(false)
+    const unseen = ['\u200B', '\u200C', '\u200D', '\u200E', '\u200F', '\u061C', '\u2060', '\uFEFF', '\u00AD', '\u3164', '\uFE0F']
+    for (const one of unseen) for (const name of [`auth${one}`, `au${one}th`, one]) expect(isClearName(name)).toBe(false)
+    for (const name of [' ', 'auth ', ' auth', 'auth\u2800', '\u2800', 'auth\u00A0', 'a/b', 'a\u202Eb']) expect(isClearName(name)).toBe(false)
   })
 
   test('a document is a .md file inside the change folder, without a way out of it', () => {

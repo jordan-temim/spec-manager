@@ -2,6 +2,7 @@
 // that stays plain text. Pure, no `$`.
 
 import { MAX_MODULES, SCAN_MAX_DIRS, VERSION } from './config'
+import { slashed } from './files'
 
 /** "20:35:37" */
 export const clock = (ms: number) => {
@@ -121,12 +122,13 @@ export const clip = (text: string, max: number) => {
 export const cutText = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).replace(/[\ud800-\udbff]$/, '')}…` : text)
 
 /** A file:// URL of an absolute path, Windows paths included. Characters a URL reads as
- *  its own (#, ?, %) are escaped. */
+ *  its own (#, ?, %) are escaped, and so is a `\` that is part of a name: written `/`, it
+ *  would open another file than the one shown. */
 export const fileUrl = (path: string) => {
-  const slashed = path.replace(/\\/g, '/')
+  const url = slashed(path)
   // `&` too: Markdown and HTML decode `&sol;` or `&period;` in a link back into `/` and
   // `.`, so a folder named with them would lead elsewhere than the file shown
-  return `file://${slashed.startsWith('/') ? '' : '/'}${encodeURI(slashed).replace(/[?#&]/g, c => encodeURIComponent(c))}`
+  return `file://${url.startsWith('/') ? '' : '/'}${encodeURI(url).replace(/[?#&]/g, c => encodeURIComponent(c))}`
 }
 
 /** Text written into Markdown as plain words, on one line: `add_user_auth` stays as
@@ -179,6 +181,10 @@ export const printable = (text: string) =>
 /** Blanks, with those that are no space to `\s`: the empty Braille pattern, the Hangul
  *  fillers, the empty note and hieroglyphs. */
 const BLANKS = /[\s\u2800\u115f\u1160\u3164\uffa0\u{1d159}\u{13441}\u{13442}]+/gu
+
+/** Whether a text starts or ends with blanks. */
+export const hasBlankEdge = (text: string) => text !== text.replace(BLANK_EDGES, '')
+const BLANK_EDGES = new RegExp(`^${BLANKS.source}|${BLANKS.source}$`, 'gu')
 
 /** A name or a message from the repository, as `printable`, and on one line: any run of
  *  blanks is one plain space. */

@@ -90,6 +90,7 @@ From the prompt:
 ```
 /spec-manager          # reopens the pane, looking for modules afresh
 /spec-manager cart     # opens a module: folder name, end of its path, or part of it
+                       # (several modules answer to it: it lists them)
 /spec-manager all      # back to the overview
 ```
 
@@ -140,13 +141,17 @@ claude plugin marketplace remove spec-manager
 - **Shared repositories:** the pane reads your working copy, so teammates' changes appear once pulled, and count as yours: neither the pane nor OpenSpec knows who made a change. The time on each card (`6m ago`) comes from file modification times, which a `git pull` resets.
 - **Counts as OpenSpec 2.4 reads them:** requirements are the `### Requirement:` headings, scenarios the `#### Scenario:` ones.
 - **A change folder that is a symbolic link** is not shown: OpenSpec does not list it either.
-- **A change's specs are listed from its `specs/<capability>/spec.md`**, capabilities nested up to 3 levels. What else OpenSpec may take for its specs is counted, never named, in `⚠ Not shown here`, under the plan's specs and above the archive command: a folder nested deeper, or whose name holds control or text-direction characters; a symbolic link; another `.md` file; any file the schema names, as `openspec status` lists them (when it gives no answer, every other file). Review the change's folder then.
+- **A change's specs are listed from its `specs/<capability>/spec.md`**, capabilities nested up to 3 levels. What else OpenSpec may take for its specs is counted, never named, in `⚠ Not shown here`, under the plan's specs and above the archive command: a folder nested deeper, or whose name holds control, text-direction or invisible characters, or starts or ends with a blank; a symbolic link; another `.md` file; any file the schema names, as `openspec status` lists them (when it gives no answer, every other file). Review the change's folder then.
+- **What a plan leaves out** is said under its sections, for you to go and see: tasks in no numbered section of `tasks.md`, a document that cannot be read, or not whole (too long, or a heading or question of `design.md` too long), documents of the schema the stepper does not draw, `openspec status` failing, for the module or for that change. A change whose own name could disguise the pane is counted, never named, in `⚠ Not shown here` under `CHANGES`.
+- **A schema of your own:** the pane reads `proposal.md`, `design.md`, `tasks.md` and `specs/` only. Where the repository's schema has the plan written to other files, the AI works from those: review the change's folder before `/openspec-apply-change`.
 - **A module whose `openspec/config.yaml` declares a `store:`** (a planning folder outside the repository) is shown from `openspec`'s answers alone, its documents unread: the pane stays inside the repository. Its plans say `⚠ Not read here` in place of their specs; `openspec status --change <name>` names the folder to review.
 - **A relative folder in your `PATH`** (`node_modules/.bin`, `bin`) is searched from each module's folder when the pane runs `openspec`: a repository could put a program named `openspec` or `node` there.
 - **A folder every user may write in is known by its name only:** one under another name (a shared `/scratch`) is treated as any other. Give your project its own `.git`.
 - **Windows:** written for it but not tested on it.
 - **Very large repositories:** the search for modules stops after 2000 folders, and only the first 50 modules found are kept, always with the one your session sits in. The footer says so. To see a module left out, start a session in its folder.
 - **Very large modules:** the pane is drawn again every second, so what it keeps and draws is limited, and `+ N more` says what is left out. Of a module, the 50 changes edited last (the others still count in the headings, their documents unread) and 600 main specs; of a change, 100 sections, 100 tasks in each, 100 specs, decisions and questions; of a text, its first 600 characters. The changes of a module take at most 1.25 million characters together, and their lists 1250 rows of a drawing, `SPECS` once opened included: a section or a long task counts for two, and on the terminal each step of a change past the sixth for one. Past a total, only the longest changes are cut. The overview draws 600 change lines.
+- **More than 2000 folders under one `openspec/`:** the periodic check looks no further, so an edit in one of the others may go unseen while the pane says it is up to date. Type `/spec-manager` to read everything again, above all before you approve a plan you just pulled.
+- **A page too long to be drawn:** the pane limits how many rows it draws, not how many characters, and Claude Code draws only the first 100,000 characters of a pane. Changes full of very long questions or names may hide what comes after them, notices included.
 - **Very many specs:** at most 100 spec folders are listed per change, nested ones included, and 2000 per module, spent in the order its changes are shown. The pane counts what it leaves out.
 - **The pane stays in the repository where you typed `/spec-manager`:** when the session's folder moves into another one (a `cd`, a clone, another worktree), none of its files is read and nothing is run there until you type the command again. Where your project has no `.git` of its own, every other folder counts as another repository. Two rare cases are not told apart: another repository cloned into the very folder where you typed the command, and a session whose folder could not be read when you typed it and that left and came back unseen.
 - **Several sessions in one repository** each poll and run `openspec` on their own.
@@ -155,7 +160,7 @@ claude plugin marketplace remove spec-manager
 
 The plugin makes **no network request** and sends **nothing** anywhere: no telemetry, no analytics, no remote server.
 
-> **One download comes from OpenSpec, not from the plugin.** A repository whose `openspec/config.yaml` links presets (`presets:`) has every `openspec` command download those not yet on your machine, with `git`. Typing `/spec-manager` there starts that download as `openspec list` would: for every module, or with `/spec-manager <module>` for that one. Run it only in a repository whose presets you trust.
+> **One download comes from OpenSpec, not from the plugin.** A repository whose `openspec/config.yaml` links presets (`presets:`) has every `openspec` command download those not yet on your machine, with `git`. Typing `/spec-manager` there starts that download as `openspec list` would: for every module, or with `/spec-manager <module>` for that one (not when the name you type could mean another module too: type its path, or the bare command). Run it only in a repository whose presets you trust.
 >
 > The pane never downloads by itself: at each check, after a reload or behind `Open ›`, it runs `openspec` with `git` blocked. If a pulled branch links new presets, the module asks you to run `/spec-manager`: check `openspec/config.yaml` first.
 

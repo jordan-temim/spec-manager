@@ -5,7 +5,7 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderChildren } from 'claude-code'
 
 import { SECTION_ROWS } from './config'
-import { ago, clip, cutText, fileUrl, keysOf, mdHref, mdText, plural } from './format'
+import { ago, clip, columnsOf, cutText, fileUrl, keysOf, mdHref, mdText, oneLine, plural } from './format'
 import { FRAME_INSET } from './kit'
 import type { Kit } from './kit'
 import { percentDone, steps } from './model'
@@ -103,10 +103,12 @@ const stepper = ({ kit: { Box, Text, Svg, air } }: ChangeContext, change: Change
         // Each step in a box: the key of a bare text is not kept in the tree drawn
         <Box flexDirection="row" flexWrap="wrap">
           {list.map((s, i) => (
-            <Box key={`step:${s.name}`} flexShrink={0}>
-              <Text bold={s.state === 'current'} color={s.state === 'current' ? color : undefined} dimColor={s.state === 'todo'}>
+            // Cut, not wrapped: the schema names its documents, and the end of a long name
+            // would read as a line of the pane
+            <Box key={`step:${s.name}`} flexShrink={1} minWidth={0}>
+              <Text wrap="truncate-end" bold={s.state === 'current'} color={s.state === 'current' ? color : undefined} dimColor={s.state === 'todo'}>
                 {i > 0 ? ' › ' : ''}
-                {s.state === 'done' ? (s.isSkipped ? '–' : '✓') : s.state === 'current' ? (isWaiting ? '◎' : '◐') : '○'} {s.name}
+                {s.state === 'done' ? (s.isSkipped ? '–' : '✓') : s.state === 'current' ? (isWaiting ? '◎' : '◐') : '○'} {oneLine(s.name)}
               </Text>
             </Box>
           ))}
@@ -196,6 +198,28 @@ const hint = ({ kit: { Box, Text } }: ChangeContext, text: string) => (
     <Text>{text}</Text>
   </Box>
 )
+
+/** What the plan drawn leaves out beside its specs, a line each, in your colour: the plan
+ *  is approved from what is drawn. False when nothing. */
+const planNotices = ({ isLight, kit: { Box, Text } }: ChangeContext, { unlistedTasks = 0, unshownDocuments = 0, isStatusMissing = false, digest, phase }: Change) => {
+  if (isLight) return false
+  const notices = [
+    // Once every one is checked, none is left to review
+    unlistedTasks > 0 && phase !== 'ready' && `⚠ ${plural(unlistedTasks, 'task')} not listed here: in no numbered section read. Review tasks.md`,
+    digest.partial && `⚠ Read in part: ${digest.partial.join(', ')}. Review the change's folder`,
+    unshownDocuments > 0 && `⚠ Not shown here: ${plural(unshownDocuments, 'document')} of the schema. Review the change's folder`,
+    isStatusMissing && "⚠ openspec status failed: documents may be missing here. Review the change's folder",
+  ].filter(one => one !== false && one !== undefined)
+  return (
+    notices.length > 0 && (
+      <Box flexDirection="column" marginTop={1} paddingLeft={2}>
+        {notices.map(notice => (
+          <Text color={BLUE}>{notice}</Text>
+        ))}
+      </Box>
+    )
+  )
+}
 
 /** What the specs listed leave out, for you to go and see; false when nothing. How many,
  *  never their names: one may be left out because its name would disguise the pane. */
@@ -320,7 +344,7 @@ function planDigest(ctx: ChangeContext, change: Change) {
         ctx,
         'Specs',
         <Box flexDirection="column">
-          {specs.shown.length + specs.hidden === 0 && !unshown && <Text dimColor>none</Text>}
+          {specs.shown.length + specs.hidden === 0 && !unshown && <Text dimColor>{change.isStatusMissing ? 'none in specs/' : 'none'}</Text>}
           {specs.shown.map(specLine)}
           {more(specs.hidden)}
           {unshown}
@@ -373,6 +397,7 @@ function reviewPart($: EngineInterface, ctx: ChangeContext, change: Change) {
       {!ctx.isLight && planDigest(ctx, change)}
       {/* The sections are what an apply works on, its agents in parallel, before any box is checked */}
       {sectionList($, ctx, change)}
+      {planNotices(ctx, change)}
       {waitingOnYou(
         ctx,
         <Box flexDirection="column">
@@ -395,23 +420,49 @@ function implementingPart($: EngineInterface, ctx: ChangeContext, change: Change
     <Box flexDirection="column">
       {!ctx.isLight && <Box marginTop={1}>{tasksField(ctx, change)}</Box>}
       {sectionList($, ctx, change)}
+      {planNotices(ctx, change)}
     </Box>
   )
 }
 
+/** Whether a text takes at most `columns`; no further than that is measured. */
+const fits = (text: string, columns: number) => {
+  let left = columns
+  for (const char of text) if ((left -= columnsOf(char)) < 0) return false
+  return true
+}
+
 /** Ready: the specs archiving will merge, and the command that archives. */
 const readyPart = (ctx: ChangeContext, change: Change) => {
-  const { Box } = ctx.kit
+  const { Box, Text, more } = ctx.kit
   const { shown, hidden } = take(ctx, change.digest.specs, change.leftOut?.specs)
   const names = [...shown.map(s => s.name), ...(hidden > 0 ? [`+ ${hidden} more`] : [])]
   const unshown = unshownNotice(ctx, change.digest.unshownSpecs)
   // A folder not gone into may hold one more, and the AI may merge a file OpenSpec lists
   const atLeast = unshown ? 'at least ' : ''
+  const merge = `Archiving will merge ${atLeast}${plural(shown.length + hidden, 'spec')}:`
+  const line = `${merge} ${names.join(' · ')}`
+  // A name goes on to no second row, where it would read as a line of the pane: past the
+  // width, each has a row of its own, cut
+  const isOneLine = fits(line, ctx.bodyColumns - FRAME_INSET - CHANGE_INDENT - 4)
+  const keys = keysOf('merged', shown.map(spec => keyEnd(spec.file, 80)))
   return waitingOnYou(
     ctx,
     <Box flexDirection="column">
-      {!ctx.isLight && names.length > 0 && hint(ctx, `Archiving will merge ${atLeast}${plural(shown.length + hidden, 'spec')}: ${names.join(' · ')}`)}
+      {!ctx.isLight && names.length > 0 && (
+        <Box flexDirection="column" paddingLeft={2}>
+          <Text wrap="truncate-end">{isOneLine ? line : merge}</Text>
+          {!isOneLine &&
+            shown.map((spec, i) => (
+              <Box key={keys[i]} minWidth={0}>
+                <Text wrap="truncate-end">▪ {spec.name}</Text>
+              </Box>
+            ))}
+          {!isOneLine && more(hidden)}
+        </Box>
+      )}
       {unshown && <Box paddingLeft={2}>{unshown}</Box>}
+      {planNotices(ctx, change)}
       {hint(ctx, '/openspec-archive-change')}
     </Box>,
   )

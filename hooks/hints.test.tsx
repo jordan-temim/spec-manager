@@ -76,7 +76,9 @@ const ONLY_NESTED = MANY_SPECS.map(name => `${name}/inner`)
 test('ready to archive with more specs than are listed: the count is a minimum', async ($, on) => {
   fakeChange(on, '## 1. Data\n\n- [x] 1.1 Table\n', { completedTasks: 1, totalTasks: 1 }, MANY_SPECS)
   await withPane($, async ui => {
-    expect(await ui.find({ type: 'Text', text: new RegExp(`Archiving will merge at least ${SPEC_MAX_DIRS} specs: cap0 · cap1 ·`) })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: new RegExp(`^Archiving will merge at least ${SPEC_MAX_DIRS} specs:$`) })).toBeDefined()
+    // Too many for one row: a row each
+    for (const i of [0, 1, SPEC_MAX_DIRS - 1]) expect(await ui.find({ type: 'Text', text: new RegExp(`^▪ cap${i}$`) })).toBeDefined()
   })
 })
 

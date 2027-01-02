@@ -44,7 +44,7 @@ type CollapsibleBlock = {
 }
 
 export function modulePage($: EngineInterface, kit: Kit, state: ModuleState) {
-  const { Box, Text, Button, Svg, brand, turnCounts, legend, heading, frame, more, quoted } = kit
+  const { Box, Text, Button, Svg, brand, turnCounts, legend, heading, frame, more, quoted, unshownChanges } = kit
   const { data, modules, selected, opened, session, clock } = state
   const current = modules.find(m => m.path === selected)
   const none = (
@@ -130,7 +130,8 @@ export function modulePage($: EngineInterface, kit: Kit, state: ModuleState) {
         <Box flexDirection="column">
           {heading('CHANGES', changeCount, { badge: changeCount > 0 && turnCounts(youCount, aiCount) })}
           {error && quoted(`openspec: ${oneLine(error)}`, state.bodyColumns - FRAME_INSET)}
-          {changes.length === 0 && !error && none}
+          {changes.length === 0 && !error && !data.unshownChanges && none}
+          {unshownChanges(data.unshownChanges)}
           {/* Keyed by module and change: a change archived between two looks takes no
               other change's place */}
           {changes.map((change, i) => (

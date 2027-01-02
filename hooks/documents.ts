@@ -21,6 +21,8 @@ const MAX_LINE = 2000
 /** The part of a document that is read, with Windows line endings as plain ones. */
 const readPart = (text: string) => normalizeNewlines(text.slice(0, MAX_DOCUMENT))
 const isReadable = (line: string) => line.length <= MAX_LINE
+/** Whether a document goes on past the part that is read. */
+export const isCut = (text: string) => text.length > MAX_DOCUMENT
 
 /** The text after the first match of `heading` and before the next one, as
  *  `text.split(heading)[1]` gives it; undefined with no match. `heading` matches no empty
@@ -54,11 +56,12 @@ const TASK_LINE = /^\s*(?:[-*+]|\d{1,9}[.)])\s*\[(?:\s*(?:([^\]\s])\s*)?\](?![([
  *  hold); a title of spaces alone gives an empty one, as that pattern does. */
 const SECTION = /^##\s+(\d+)\.(?:\s+(\S.*)|\s+[^\S\u2028\u2029])$/
 
-/** The numbered sections of tasks.md (`## 1. Title`) with their tasks, and every
- *  unchecked task in order. */
-export function parseTasks(markdown: string): { sections: Section[]; open: Task[] } {
+/** The numbered sections of tasks.md (`## 1. Title`) with their tasks, every unchecked
+ *  task in order, and how many tasks are in no numbered section. */
+export function parseTasks(markdown: string): { sections: Section[]; open: Task[]; outside: number } {
   const sections: Section[] = []
   const open: Task[] = []
+  let outside = 0
   let section: Section | undefined
   for (const line of readPart(markdown).split('\n')) {
     const heading = line.match(SECTION)
@@ -81,10 +84,10 @@ export function parseTasks(markdown: string): { sections: Section[]; open: Task[
       section.total++
       if (isDone) section.done++
       section.tasks.push({ id, text, isDone })
-    }
+    } else outside++
     if (!isDone) open.push({ id, text })
   }
-  return { sections: sections.filter(s => s.total > 0), open }
+  return { sections: sections.filter(s => s.total > 0), open, outside }
 }
 
 /**
@@ -219,8 +222,9 @@ function readDecision(line: string): Decision | undefined {
 
 /** Decision titles and the open questions of design.md. The decisions are the `###`
  *  headings of its `## Decisions` section, as OpenSpec's template has it; a design without
- *  that section has those numbered `### D1.` anywhere. */
-export function parseDesign(markdown: string): { decisions: string[]; openQuestions: string[] } {
+ *  that section has those numbered `### D1.` anywhere. `isPartial`: some may be missing,
+ *  the document being cut or a heading or a bullet too long to be read. */
+export function parseDesign(markdown: string): { decisions: string[]; openQuestions: string[]; isPartial?: true } {
   const design = readPart(markdown)
   const decisionsAll = sectionAfter(design, /^## Decisions\s*$/im)
   const decisionsSection = decisionsAll === undefined ? undefined : sectionBefore(decisionsAll, /^## /m)
@@ -241,7 +245,9 @@ export function parseDesign(markdown: string): { decisions: string[]; openQuesti
     .filter(m => m[1]!.length === outer)
     .map(m => printable(stripMarks(m[2]!)).trim())
     .filter(q => !NO_QUESTION.test(q))
-  return { decisions, openQuestions }
+  const isMissed = (text: string, start: RegExp) => text.split('\n').some(line => !isReadable(line) && start.test(line))
+  const isPartial = isCut(markdown) || isMissed(decisionsSection ?? design, /^###\s/) || isMissed(section, /^[ \t]*(?:[-*]|\d+\.)[ \t]/)
+  return { decisions, openQuestions, ...(isPartial ? { isPartial } : {}) }
 }
 
 /** Requirements and scenarios of a spec. Those under a delta spec's

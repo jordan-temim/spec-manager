@@ -29,13 +29,13 @@ function rankActive(modules: ModuleSummary[]) {
     const at = Date.parse(m.lastModified ?? '')
     return Number.isFinite(at) ? at : -Infinity
   }
-  return modules.filter(m => m.changeCount > 0).sort((a, b) => rank(a) - rank(b) || activity(b) - activity(a) || 0)
+  return modules.filter(m => m.changeCount > 0 || m.unshownChanges).sort((a, b) => rank(a) - rank(b) || activity(b) - activity(a) || 0)
 }
 
 export function overviewPage($: EngineInterface, kit: Kit, { modules, session, clock }: OverviewState) {
-  const { Box, Text, Button, Svg, air, brand, turnTag, turnCounts, legend, heading, frame, lineOf, more } = kit
+  const { Box, Text, Button, Svg, air, brand, turnTag, turnCounts, legend, heading, frame, lineOf, more, unshownChanges } = kit
   const active = rankActive(modules)
-  const idle = modules.filter(m => m.changeCount === 0 && !m.error)
+  const idle = modules.filter(m => m.changeCount === 0 && !m.unshownChanges && !m.error)
   const failing = modules.filter(m => m.error)
   const youCount = modules.reduce((n, m) => n + m.youCount, 0)
   const aiCount = modules.reduce((n, m) => n + m.aiCount, 0)
@@ -107,6 +107,7 @@ export function overviewPage($: EngineInterface, kit: Kit, { modules, session, c
       {moduleHeader(m, { detail: m.lastModified && clock.now !== undefined ? ago(m.lastModified, clock.now) : '' })}
       {m.changeLines.map(changeLine)}
       {more(m.changeCount - m.changeLines.length)}
+      {unshownChanges(m.unshownChanges)}
     </Box>
   )
 

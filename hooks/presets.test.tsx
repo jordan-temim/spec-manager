@@ -14,7 +14,7 @@ const WEB = '/repo/web'
 
 /** Two modules. `links` says which link presets not on this machine yet; openspec then
  *  answers as it does, whether git may run or not. */
-const fixture = (on: On, { isHostDown = () => false, beforeAnswer = async () => {}, ...options }: Pick<Partial<FakeRepoOptions>, 'cwd' | 'beforeList'> & { isHostDown?: () => boolean; beforeAnswer?: (mayDownload: boolean) => Promise<void> } = {}) => {
+const fixture = (on: On, { twin, isHostDown = () => false, beforeAnswer = async () => {}, ...options }: Pick<Partial<FakeRepoOptions>, 'cwd' | 'beforeList'> & { twin?: string; isHostDown?: () => boolean; beforeAnswer?: (mayDownload: boolean) => Promise<void> } = {}) => {
   const links = new Set<string>()
   const downloaded = new Set<string>()
   const mtimes: Record<string, number> = { [PAY]: 1, [WEB]: 1 }
@@ -31,6 +31,7 @@ const fixture = (on: On, { isHostDown = () => false, beforeAnswer = async () => 
       [WEB]: ['openspec'],
       [`${PAY}/openspec`]: ['changes', entry(PAY)],
       [`${WEB}/openspec`]: ['changes', entry(WEB)],
+      ...(twin ? { '/repo': ['.git', 'aaa', 'pay', 'web'], '/repo/aaa': [twin], [`/repo/aaa/${twin}`]: ['openspec'] } : {}),
     }),
     openspec: async ({ command, cwd }) => {
       const env = repo.started.at(-1)?.init?.env
@@ -123,6 +124,18 @@ test('/spec-manager <module> downloads for that module alone, /spec-manager all 
   const text = await textOf($)
   for (const shown of ['change-of-pay', 'change-of-web']) expect(text).toContain(shown)
   expect(text).not.toContain(NEEDS_PRESETS)
+})
+
+test('a name that two modules answer to shows one and downloads for none', async ($, on) => {
+  const { downloaded, checkout, clock } = fixture(on, { twin: 'pay' })
+  checkout(PAY, '/repo/aaa/pay')
+  const { text } = await runCommand($, 'pay')
+  await clock.settle()
+  expect(text).toBe('Showing pay. "pay" also names: aaa/pay.')
+  expect([...downloaded]).toEqual([])
+  expect((await runCommand($, 'aaa/pay')).text).toBe('Showing aaa/pay.')
+  await clock.settle()
+  expect([...downloaded]).toEqual(['/repo/aaa/pay'])
 })
 
 test('typed with the pane closed, for a module new to the session', async ($, on) => {
