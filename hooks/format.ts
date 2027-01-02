@@ -1,7 +1,7 @@
 // Words and links the pane writes: times, the footer, text cut to a width, and Markdown
 // that stays plain text. Pure, no `$`.
 
-import { SCAN_MAX_DIRS } from './config'
+import { SCAN_MAX_DIRS, VERSION } from './config'
 
 /** "20:35:37" */
 export const clock = (ms: number) => {
@@ -21,13 +21,14 @@ export type PaneClock = {
   isCut: boolean
 }
 
-/** "updated at 20:35:37 · refresh in 2s", and a note when the search stopped early. */
+/** "updated at 20:35:37 · refresh in 2s", a note when the search stopped early, and the
+ *  plugin's version. */
 export const footer = ({ nextPollAt, updatedAt, now, isCut }: PaneClock) => {
   const left = now === undefined ? undefined : Math.max(0, Math.ceil((nextPollAt - now) / 1000))
   const countdown = left === undefined ? '' : ` · refresh in ${left}s`
   // Modules further down a repository too large to search whole may be missing
   const cut = isCut ? ` · search stopped after ${SCAN_MAX_DIRS} folders` : ''
-  return `updated at ${clock(updatedAt)}${countdown}${cut}`
+  return `updated at ${clock(updatedAt)}${countdown}${cut} · v${VERSION}`
 }
 
 /** "5m ago"; empty for a date that does not parse. */

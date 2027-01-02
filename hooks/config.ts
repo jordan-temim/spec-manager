@@ -2,6 +2,9 @@
 
 export const PANE = 'spec-manager'
 export const TITLE = 'Spec Manager'
+/** The plugin's version, shown in the footer. Written here as well as in plugin.json, so
+ *  the pane reads no file of its own to know it; the CI fails when the two differ. */
+export const VERSION = '1.2.0'
 
 /** The files are checked this often; openspec only runs in a module whose files moved. */
 export const POLL_MS = 30000
